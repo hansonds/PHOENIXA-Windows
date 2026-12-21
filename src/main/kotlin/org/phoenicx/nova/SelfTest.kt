@@ -78,6 +78,19 @@ object SelfTest {
         }.onFailure { log("shot $name failed: $it") }
     }
 
+    private val robot by lazy { java.awt.Robot().apply { autoDelay = 40 } }
+    private fun key(vararg codes: Int) { codes.forEach { robot.keyPress(it) }; codes.reversed().forEach { robot.keyRelease(it) } }
+    /** Moves the mouse to a point given as a fraction of the main window */
+    private fun mouseTo(fx: Double, fy: Double) {
+        val w = PlayerHost.mainWindow ?: return
+        val p = w.locationOnScreen
+        robot.mouseMove(p.x + (w.width * fx).toInt(), p.y + (w.height * fy).toInt())
+    }
+    private fun screenMouse(fx: Double, fy: Double) {
+        val r = screenRect()
+        robot.mouseMove(r.x + (r.width * fx).toInt(), r.y + (r.height * fy).toInt())
+    }
+
     private fun screenRect(): Rectangle =
         (PlayerHost.mainWindow?.graphicsConfiguration?.bounds) ?: Rectangle(0, 0, 1024, 768)
 
@@ -137,8 +150,14 @@ object SelfTest {
             shot(name)
         }
         page("01-home", null, 1000)
-        // The banner moves on, and the keyboard highlight on the first row
-        delay(500)
+        // Mouse over a card: the glass highlight glides onto it
+        mouseTo(0.10, 0.93); delay(900); shot("01b-home-hover-card")
+        mouseTo(0.09, 0.78); delay(900); shot("01c-home-hover-play")
+        // Keyboard: arrows move the highlight (and the page scrolls to it)
+        mouseTo(0.98, 0.5)
+        key(java.awt.event.KeyEvent.VK_DOWN); delay(600); key(java.awt.event.KeyEvent.VK_DOWN); delay(600)
+        key(java.awt.event.KeyEvent.VK_RIGHT); delay(1200); shot("01d-home-keyboard")
+        key(java.awt.event.KeyEvent.VK_ESCAPE); delay(1500)
         page("02-libraries", Screen.Libraries)
         movieLib?.let { page("03-library-grid", Screen.Lib(it), 6000) }
         movie?.let { page("04-movie-page", Screen.Detail(it.id), 6000) }
@@ -178,7 +197,25 @@ object SelfTest {
             if (pc != null) {
                 ok("video plays", pc.isPlaying && pc.position > 0 && pc.error == null,
                     "pos ${pc.position} ms of ${pc.duration} ms · mode ${pc.mode} · error ${pc.error}")
+                // Mouse moved: the controls appear over the film
+                screenMouse(0.5, 0.45); delay(150); screenMouse(0.52, 0.47); delay(1200)
                 shot("16-player-controls", screenRect())
+                // Right-click: quick options
+                robot.mousePress(java.awt.event.InputEvent.BUTTON3_DOWN_MASK); robot.mouseRelease(java.awt.event.InputEvent.BUTTON3_DOWN_MASK)
+                delay(1200); shot("16b-player-quick-options", screenRect())
+                key(java.awt.event.KeyEvent.VK_ESCAPE); delay(800)
+                key(java.awt.event.KeyEvent.VK_A); delay(1200); shot("16c-player-audio-panel", screenRect())
+                key(java.awt.event.KeyEvent.VK_ESCAPE); delay(800)
+                key(java.awt.event.KeyEvent.VK_S); delay(1200); shot("16d-player-subtitles-panel", screenRect())
+                key(java.awt.event.KeyEvent.VK_ESCAPE); delay(800)
+                key(java.awt.event.KeyEvent.VK_I); delay(1200); shot("16e-player-info", screenRect())
+                key(java.awt.event.KeyEvent.VK_I); delay(600)
+                key(java.awt.event.KeyEvent.VK_UP); delay(300); key(java.awt.event.KeyEvent.VK_DOWN); delay(400)
+                ok("volume keys", pc.volume in 0..100, "volume ${pc.volume}")
+                key(java.awt.event.KeyEvent.VK_F); delay(1800); shot("16f-player-windowed", screenRect())
+                key(java.awt.event.KeyEvent.VK_F); delay(1500)
+                key(java.awt.event.KeyEvent.VK_RIGHT); delay(1500)
+                ok("keyboard seek (→)", pc.position > 1000, "pos ${pc.position}")
                 val audio = pc.tracks(org.phoenicx.nova.player.TRACK_AUDIO)
                 val subs = pc.tracks(org.phoenicx.nova.player.TRACK_TEXT)
                 ok("audio tracks listed", audio.isNotEmpty(), audio.joinToString { "${it.label}${if (it.selected) "*" else ""}" })
@@ -201,6 +238,14 @@ object SelfTest {
             }
         }
         shot("18-home-after-player")
+        // Signed out: the sign-in page
+        val keep = app.prefs.profiles
+        app.prefs.signOut()
+        nav.reset(Screen.Login)
+        delay(3000); shot("19-sign-in")
+        keep.firstOrNull()?.let { app.prefs.switchTo(it) }
+        nav.reset(Screen.Home); delay(4000)
+        ok("signed in again", app.api.isLoggedIn)
         log("DONE failures=$failures")
         delay(1000)
         kotlin.system.exitProcess(if (failures == 0) 0 else 3)
