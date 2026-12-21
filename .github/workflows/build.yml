@@ -65,9 +65,15 @@ jobs:
           "Screen: " + [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           $app = "build\compose\binaries\main\app\PHOENIXA"
           Get-ChildItem "$app\app\resources" | Format-Table Name
+          Get-ChildItem "$app" | Format-Table Name
           $env:PHOENIXA_SELFTEST = "1"
-          & "$app\runtime\bin\java.exe" "-Dcompose.application.resources.dir=$((Resolve-Path "$app\app\resources").Path)" -cp "$app\app\*" org.phoenicx.nova.MainKt
-          "Exit code: $LASTEXITCODE"
+          $env:PHX_LOG = "$env:RUNNER_TEMP\selftest.txt"
+          $p = Start-Process -FilePath "$app\PHOENIXA.exe" -PassThru
+          if (-not $p.WaitForExit(600000)) { "Timed out"; $p.Kill() }
+          "Exit code: " + $p.ExitCode
+          if (Test-Path $env:PHX_LOG) { Get-Content $env:PHX_LOG } else { "No self-test log" }
+          $crash = "$env:APPDATA\PHOENIXA\last_crash.txt"
+          if (Test-Path $crash) { "CRASH:"; Get-Content $crash }
 
       - uses: actions/upload-artifact@v4
         with:

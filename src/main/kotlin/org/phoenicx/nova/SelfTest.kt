@@ -21,7 +21,13 @@ object SelfTest {
     val enabled: Boolean get() = !System.getenv("PHOENIXA_SELFTEST").isNullOrBlank()
 
     private var failures = 0
-    private fun log(msg: String) = println("SELFTEST $msg").also { System.out.flush() }
+    /** The packaged app has no console: lines also go to the file named by PHX_LOG */
+    private val logFile: java.io.File? by lazy { System.getenv("PHX_LOG")?.let { java.io.File(it) } }
+    private fun out(line: String) {
+        println(line); System.out.flush()
+        logFile?.let { f -> synchronized(this) { runCatching { f.appendText(line + "\n") } } }
+    }
+    private fun log(msg: String) = out("SELFTEST $msg")
     private fun ok(name: String, cond: Boolean, detail: String = "") {
         if (!cond) failures++
         log((if (cond) "PASS " else "FAIL ") + name + (if (detail.isNotEmpty()) " · $detail" else ""))
@@ -67,8 +73,7 @@ object SelfTest {
             writer.dispose()
             val b64 = java.util.Base64.getEncoder().encodeToString(out.toByteArray())
             val parts = b64.chunked(8000)
-            parts.forEachIndexed { i, s -> println("SHOT|$name|$i|${parts.size}|$s") }
-            System.out.flush()
+            parts.forEachIndexed { i, s -> out("SHOT|$name|$i|${parts.size}|$s") }
             log("shot $name ${img.width}x${img.height}")
         }.onFailure { log("shot $name failed: $it") }
     }
