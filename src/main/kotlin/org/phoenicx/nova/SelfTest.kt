@@ -253,6 +253,11 @@ object SelfTest {
                 ok("audio tracks listed", audio.isNotEmpty(), audio.joinToString { "${it.label}${if (it.selected) "*" else ""}" })
                 log("subtitle tracks: " + subs.joinToString { "${it.label}${if (it.selected) "*" else ""}" })
                 val before = pc.position
+                // Three quick jumps add up to one: the bubble shows "+30 seconds", then one load
+                pc.seekBy(10_000); delay(150); pc.seekBy(10_000); delay(150); pc.seekBy(10_000); delay(200)
+                shot("16s-seek-bubble", screenRect())
+                ok("quick jumps add up", pc.seekBurst == 30_000L, "burst ${pc.seekBurst}")
+                delay(2500)
                 pc.seekBy(60_000); delay(4000)
                 ok("seek forward", pc.position > before + 30_000, "${before} → ${pc.position}")
                 pc.togglePlay(); delay(1500)

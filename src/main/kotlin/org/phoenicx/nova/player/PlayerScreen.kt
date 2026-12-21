@@ -73,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -327,7 +328,10 @@ fun PlayerScreen(
             }
         }
 
-        if (c.buffering && c.error == null) {
+        // The loading circle only for real waits, not for the short load after a jump
+        var spin by remember { mutableStateOf(false) }
+        LaunchedEffect(c.buffering) { spin = false; if (c.buffering) { delay(900); spin = true } }
+        if (c.buffering && c.error == null && (spin || c.position <= 0L)) {
             Box(Modifier.align(Alignment.Center).size(90.dp)) { NovaLoader() }
             if (c.reconnecting) {
                 Text(
@@ -343,6 +347,8 @@ fun PlayerScreen(
         if (!overlay && seekFlash > 0) {
             SeekToast(c, seekFlash)
         }
+        // The jump itself: a round "10 seconds »" on that side, adding up with each press
+        if (c.seekBurstId > 0) SeekBubble(c.seekBurst, c.seekBurstId)
 
         AnimatedVisibility(overlay, enter = fadeIn(tween(250)), exit = fadeOut(tween(400))) {
             Overlay(
@@ -680,6 +686,55 @@ private fun RoundIcon(icon: ImageVector, label: String?, size: Int = 46, active:
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, label, tint = if (focused) Nova.OnFocus else Color.White, modifier = Modifier.size((size * 0.5f).dp))
+        }
+    }
+}
+
+/** "« 10 seconds" on the left or "30 seconds »" on the right, with a soft ripple, like a streaming app */
+@Composable
+private fun SeekBubble(ms: Long, trigger: Int) {
+    var visible by remember { mutableStateOf(false) }
+    val pulse = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(trigger) {
+        visible = true
+        pulse.snapTo(0f)
+        pulse.animateTo(1f, tween(450))
+        delay(650)
+        visible = false
+    }
+    val forward = ms >= 0
+    val secs = kotlin.math.abs(ms) / 1000
+    val label = if (secs >= 60 && secs % 60 == 0L) "${secs / 60} min" else if (secs >= 60) "${secs / 60} min ${secs % 60} s" else "$secs seconds"
+    AnimatedVisibility(visible, enter = fadeIn(tween(120)), exit = fadeOut(tween(350))) {
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                Modifier.align(if (forward) Alignment.CenterEnd else Alignment.CenterStart)
+                    .padding(horizontal = 90.dp).size(170.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                // Ripple ring
+                Box(
+                    Modifier.fillMaxSize().graphicsLayer {
+                        val k = 0.7f + 0.3f * pulse.value
+                        scaleX = k; scaleY = k; alpha = 1f - pulse.value
+                    }.border(3.dp, Color.White.copy(alpha = 0.7f), CircleShape)
+                )
+                Column(
+                    Modifier.size(140.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!forward) Text("−", style = NovaType.Button, color = Color.White)
+                        Icon(
+                            if (forward) Icons.Filled.FastForward else Icons.Filled.FastRewind, null, tint = Color.White,
+                            modifier = Modifier.size(44.dp).graphicsLayer { translationX = (if (forward) 8f else -8f) * pulse.value },
+                        )
+                        if (forward) Text("+", style = NovaType.Button, color = Color.White)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(label, style = NovaType.Button, color = Color.White)
+                }
+            }
         }
     }
 }

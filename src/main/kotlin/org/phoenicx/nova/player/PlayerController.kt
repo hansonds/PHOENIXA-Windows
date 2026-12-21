@@ -2,6 +2,7 @@ package org.phoenicx.nova.player
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
@@ -431,7 +432,14 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
 
     fun tick() {
         val p = player ?: return
-        position = runCatching { p.status().time() }.getOrDefault(0L).coerceAtLeast(0)
+        val t = runCatching { p.status().time() }.getOrDefault(0L).coerceAtLeast(0)
+        // While a jump is on its way the bar stays at the new point instead of springing back
+        val ps = pendingSeek
+        if (ps != null) {
+            val arrived = seekJob?.isActive != true && kotlin.math.abs(t - ps) < 2500
+            if (arrived || System.currentTimeMillis() > pendingUntil) pendingSeek = null
+        }
+        position = pendingSeek ?: t
         if (position > 0 && !buffering) lastPos = position
         val d = runCatching { p.status().length() }.getOrDefault(0L)
         if (d > 0) duration = d
@@ -488,17 +496,45 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     fun seekTo(fraction: Float) {
         if (duration <= 0) return
         val target = (duration * fraction).toLong().coerceIn(0, (duration - 1000).coerceAtLeast(0))
+        seekJob?.cancel()
+        pendingSeek = target
+        pendingUntil = System.currentTimeMillis() + 4000
         position = target
         if (SyncPlay.inGroup) { SyncPlay.requestSeek(target); return }
         runCatching { player?.controls()?.setTime(target) }
     }
 
+    /** Where a jump is going while it's on its way (the time and seek bar show it at once) */
+    private var pendingSeek: Long? = null
+    private var pendingUntil = 0L
+    private var seekJob: kotlinx.coroutines.Job? = null
+    private var lastSeekAt = 0L
+
+    /** The jump shown on screen: how far in total (e.g. +30 s after three presses), and a counter to show it again */
+    var seekBurst by mutableLongStateOf(0L); private set
+    var seekBurstId by mutableIntStateOf(0); private set
+
+    /**
+     * Jumps back or forward. Quick presses add up (3 × → = 30 s) and the player makes one jump
+     * when you stop pressing, instead of starting to load at every press.
+     */
     fun seekBy(ms: Long) {
-        val now = runCatching { player?.status()?.time() }.getOrNull() ?: position
-        val target = (now + ms).coerceIn(0, if (duration > 0) duration - 1000 else Long.MAX_VALUE)
+        val nowMs = System.currentTimeMillis()
+        val from = pendingSeek ?: (runCatching { player?.status()?.time() }.getOrNull() ?: position)
+        val target = (from + ms).coerceIn(0, if (duration > 0) duration - 1000 else Long.MAX_VALUE)
+        seekBurst = if (nowMs - lastSeekAt < 900 && seekBurst != 0L && (seekBurst > 0) == (ms > 0)) seekBurst + ms else ms
+        lastSeekAt = nowMs
+        seekBurstId++
+        pendingSeek = target
+        pendingUntil = nowMs + 5000
         position = target
-        if (SyncPlay.inGroup) { SyncPlay.requestSeek(target); return }
-        runCatching { player?.controls()?.setTime(target) }
+        seekJob?.cancel()
+        seekJob = scope.launch {
+            delay(300)
+            if (SyncPlay.inGroup) SyncPlay.requestSeek(target)
+            else runCatching { player?.controls()?.setTime(target) }
+            pendingUntil = System.currentTimeMillis() + 4000
+        }
     }
 
     // ---------------------------------------------------------------- tracks
