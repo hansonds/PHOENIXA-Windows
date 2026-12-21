@@ -126,7 +126,13 @@ import org.phoenicx.nova.ui.theme.NovaType
 private val admin get() = AdminApi(NovaApp.instance.api)
 
 /** Which part of the dashboard was open, kept while you visit other pages */
-private object DashMemory { var tab = 0 }
+internal object DashMemory { var tab = 0 }
+
+/** For the developer self-test only: pick a Torvia part, and change + save settings like the page does */
+internal object TorviaHook {
+    var part by mutableIntStateOf(-1)
+    var setAndSave: ((Map<String, Any?>) -> Unit)? = null
+}
 
 /**
  * Dashboard (server admins only): everything the Jellyfin dashboard can do, arranged simply:
@@ -597,6 +603,11 @@ private fun TorviaTab(t: TorviaAdminInfo, reload: () -> Unit) {
     var part by rememberSaveable { mutableIntStateOf(0) }
     val st = remember { TorviaEdit() }
     LaunchedEffect(Unit) { st.load() }
+    LaunchedEffect(TorviaHook.part) { if (TorviaHook.part >= 0) part = TorviaHook.part }
+    androidx.compose.runtime.DisposableEffect(st) {
+        TorviaHook.setAndSave = { m -> m.forEach { (k, v) -> st.set(k, v) }; st.save() }
+        onDispose { TorviaHook.setAndSave = null }
+    }
     Column(Modifier.fillMaxSize()) {
         SectionTop("Torvia", "Version ${t.installedVersion ?: "?"} · every Torvia setting, in one place") {
             if (st.dirty) {

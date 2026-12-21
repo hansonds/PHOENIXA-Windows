@@ -19,6 +19,8 @@ import javax.imageio.ImageWriteParam
  */
 object SelfTest {
     val enabled: Boolean get() = !System.getenv("PHOENIXA_SELFTEST").isNullOrBlank()
+    /** The Torvia part of the Dashboard, against the stand-in server ci/mock_torvia.py */
+    private val torviaMode: Boolean get() = System.getenv("PHOENIXA_SELFTEST") == "torvia"
 
     private var failures = 0
     /** The packaged app has no console: lines also go to the file named by PHX_LOG */
@@ -38,6 +40,13 @@ object SelfTest {
         if (!enabled) return
         val app = NovaApp.instance
         // Your own server when the repository has the PHX_SERVER / PHX_USER / PHX_PASS secrets, else Jellyfin's public demo
+        if (torviaMode) {
+            kotlinx.coroutines.runBlocking {
+                val r = runCatching { app.api.ping("http://127.0.0.1:8096"); app.api.login("http://127.0.0.1:8096", "admin", "x") }
+                ok("sign in (Torvia stand-in server)", r.isSuccess, r.exceptionOrNull()?.toString().orEmpty())
+            }
+            return
+        }
         val server = System.getenv("PHX_SERVER")?.takeIf { it.isNotBlank() } ?: "https://demo.jellyfin.org/stable"
         val user = System.getenv("PHX_USER")?.takeIf { it.isNotBlank() && System.getenv("PHX_SERVER").orEmpty().isNotBlank() } ?: "demo"
         val pass = System.getenv("PHX_PASS")?.takeIf { System.getenv("PHX_SERVER").orEmpty().isNotBlank() } ?: ""
@@ -98,6 +107,7 @@ object SelfTest {
     /** Walks through the app (runs inside the window) */
     suspend fun run(nav: Navigator) {
         if (!enabled) return
+        if (torviaMode) { torvia(nav); return }
         val app = NovaApp.instance
         val api = app.api
         log("start ${BuildInfo.VERSION} java=${System.getProperty("java.version")} os=${System.getProperty("os.name")}")
@@ -268,6 +278,70 @@ object SelfTest {
         keep.firstOrNull()?.let { app.prefs.switchTo(it) }
         nav.reset(Screen.Home); delay(4000)
         ok("signed in again", app.api.isLoggedIn)
+        log("DONE failures=$failures")
+        delay(1000)
+        kotlin.system.exitProcess(if (failures == 0) 0 else 3)
+    }
+
+    /** Dashboard → Torvia: every part on screen, every Torvia call, and saving keeps the other settings */
+    private suspend fun torvia(nav: Navigator) {
+        val app = NovaApp.instance
+        log("start torvia ${BuildInfo.VERSION}")
+        delay(8000)
+        val t = org.phoenicx.nova.data.TorviaSettingsApi(app.api)
+        with(org.phoenicx.nova.data.TorviaSettingsApi) {
+            val cfg = runCatching { t.config() }
+            ok("settings load", cfg.getOrNull()?.optString("TorBoxApiKey") == "tb-secret-key", cfg.exceptionOrNull()?.toString().orEmpty())
+            ok("status", runCatching { t.status().objOf("last")?.int("Movies") }.getOrNull() == 1234)
+            ok("key test", runCatching { t.testKey().str("plan") }.getOrNull() == "Pro")
+            ok("check playback", runCatching { t.checkPlayback().arr("steps").objects().size }.getOrNull() == 2)
+            ok("search status", runCatching { t.searchStatus().bool("ready") }.getOrNull() == true)
+            ok("recent adds", runCatching { t.adds().arr("items").objects().size }.getOrNull() == 2)
+            ok("push status", runCatching { t.pushStatus().int("devices") }.getOrNull() == 5)
+            ok("push test", runCatching { t.pushTest() }.getOrNull() == true)
+            ok("sync now", runCatching { t.sync() }.isSuccess)
+        }
+        val adminInfo = runCatching { org.phoenicx.nova.data.AdminApi(app.api).torvia() }.getOrNull()
+        ok("Torvia found on the server", adminInfo != null, "installed ${adminInfo?.installedVersion} · newest ${adminInfo?.latestVersion}")
+
+        org.phoenicx.nova.ui.screens.DashMemory.tab = 14
+        nav.push(Screen.Dashboard)
+        delay(7000)
+        val names = listOf("overview", "library-playback", "search-add", "notifications", "version")
+        names.forEachIndexed { i, n ->
+            org.phoenicx.nova.ui.screens.TorviaHook.part = i
+            delay(3500)
+            shot("T$i-$n")
+            if (i in 0..3) {
+                mouseTo(0.6, 0.6); delay(200)
+                repeat(3) { k ->
+                    robot.mouseWheel(12); delay(1500)
+                    shot("T$i-$n-${k + 1}")
+                }
+                robot.mouseWheel(-60); delay(800)
+            }
+        }
+        // Change two settings in the page and save: the server must get them, and keep everything else
+        org.phoenicx.nova.ui.screens.TorviaHook.part = 2
+        delay(2000)
+        val save = org.phoenicx.nova.ui.screens.TorviaHook.setAndSave
+        ok("save hook ready", save != null)
+        save?.invoke(mapOf("ShowCam" to false, "DailyLimitPerUser" to 25, "AllowedUserIds" to listOf("fedcba9876543210fedcba9876543210", "11112222333344445555666677778888")))
+        delay(4000)
+        shot("T5-after-save")
+        val log = runCatching { org.json.JSONObject(app.api.raw("GET", "/__log").second) }.getOrNull()
+        val c = log?.optJSONObject("config")
+        ok(
+            "saved settings reach the server",
+            c != null && !c.optBoolean("ShowCam", true) && c.optInt("DailyLimitPerUser") == 25 && c.optJSONArray("AllowedUserIds")?.length() == 2,
+            c?.let { "ShowCam=${it.opt("ShowCam")} DailyLimitPerUser=${it.opt("DailyLimitPerUser")} AllowedUserIds=${it.opt("AllowedUserIds")}" }.orEmpty(),
+        )
+        ok(
+            "other settings kept",
+            c != null && c.optString("SigningSecret") == "keep-me-unchanged" && c.optString("TorBoxApiKey") == "tb-secret-key" &&
+                c.optString("NameFixes").contains("Real Title") && c.optInt("ConfigVersion") == 3,
+        )
+        log("server calls: " + (log?.optJSONArray("log")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.contains("Torvia") || it.contains("TorBox") || it.contains("Plugins") }.distinct().joinToString(", ") } ?: "?"))
         log("DONE failures=$failures")
         delay(1000)
         kotlin.system.exitProcess(if (failures == 0) 0 else 3)

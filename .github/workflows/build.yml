@@ -80,6 +80,22 @@ jobs:
           $crash = "$env:APPDATA\PHOENIXA\last_crash.txt"
           if (Test-Path $crash) { "CRASH:"; Get-Content $crash }
 
+      - name: Self-test of Dashboard → Torvia (against a stand-in Torvia server)
+        continue-on-error: true
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          $mock = Start-Process -FilePath python -ArgumentList "ci\mock_torvia.py","8096" -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 3
+          $app = "build\compose\binaries\main\app\PHOENIXA"
+          $env:PHOENIXA_SELFTEST = "torvia"
+          $env:PHX_LOG = "$env:RUNNER_TEMP\selftest-torvia.txt"
+          $p = Start-Process -FilePath "$app\PHOENIXA.exe" -PassThru
+          if (-not $p.WaitForExit(240000)) { "Timed out"; $p.Kill() }
+          "Exit code: " + $p.ExitCode
+          if (Test-Path $env:PHX_LOG) { Get-Content $env:PHX_LOG } else { "No self-test log" }
+          Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
+
       - uses: actions/upload-artifact@v4
         with:
           name: PHOENIXA-Windows
