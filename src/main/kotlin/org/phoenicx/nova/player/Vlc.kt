@@ -57,7 +57,11 @@ object Vlc {
         "--no-stats",
         "--avcodec-hw=any",
         // Smaller start-up buffer: a jump plays again sooner. (Exact jumps, not key-frame jumps: watch parties need them.)
-        "--network-caching=1500",
+        "--network-caching=2500",
+        // Never show broken (blocky) pictures after a pause or a jump: wait for the next whole frame
+        "--no-avcodec-corrupted",
+        // Don't skip decoding work when running late (that's what makes the picture go blocky)
+        "--no-avcodec-hurry-up",
         "--file-caching=1000",
         "--http-reconnect",
         "--no-sub-autodetect-file",

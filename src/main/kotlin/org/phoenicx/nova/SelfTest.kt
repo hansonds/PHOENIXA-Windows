@@ -264,6 +264,12 @@ object SelfTest {
                 ok("pause", !pc.isPlaying)
                 pc.togglePlay(); delay(2500)
                 ok("play again", pc.isPlaying)
+                // A long pause, then play: it reads again from the same point and keeps playing
+                pc.togglePlay(); delay(25_000)
+                val atPause = pc.position
+                pc.togglePlay(); delay(6000)
+                shot("16p-after-long-pause", screenRect())
+                ok("plays on after a long pause", pc.isPlaying && pc.position - atPause in 2_000..9_000, "$atPause → ${pc.position}")
                 pc.changeSpeed(1.5f); delay(1500); pc.changeSpeed(1f)
                 pc.cycleFit(); delay(800); pc.setFit(0)
                 // Controls hidden: just the film

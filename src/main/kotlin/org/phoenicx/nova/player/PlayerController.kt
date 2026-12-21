@@ -444,6 +444,12 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         if (buffering && isPlaying && pendingSeek == null && lastTick in 1 until t && t - lastTick < 5000) {
             buffering = false; onBufferingChanged()
         }
+        // Frozen: says it's playing but the clock doesn't move. Nudge it after 8 s, reconnect after 20 s
+        if (isPlaying && playWhenReady && !buffering && pendingSeek == null && t > 0 && t == lastTick && error == null) {
+            frozenTicks++
+            if (frozenTicks == 16) runCatching { p.controls().setTime(t + 200) }
+            if (frozenTicks == 40) { frozenTicks = 0; networkTrouble("The video stopped moving.") }
+        } else frozenTicks = 0
         lastTick = t
         if (position > 0 && !buffering) lastPos = position
         val d = runCatching { p.status().length() }.getOrDefault(0L)
@@ -480,8 +486,24 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         load(next.id, 0, StreamMode.Direct, sel = null)
     }
 
-    private fun play() { playWhenReady = true; runCatching { player?.controls()?.play() } }
-    private fun pause() { playWhenReady = false; runCatching { player?.controls()?.setPause(true) } }
+    private var pausedAt = 0L
+    private fun play() {
+        playWhenReady = true
+        val p = player
+        // After a long pause the server may have closed the connection: start reading again from the
+        // same point (a clean picture, not blocks) instead of carrying on from a half-read stream
+        if (p != null && !offline && pausedAt > 0 && System.currentTimeMillis() - pausedAt > 20_000) {
+            val t = runCatching { p.status().time() }.getOrDefault(0L)
+            if (t > 0) runCatching { p.controls().setTime(t) }
+        }
+        pausedAt = 0L
+        runCatching { p?.controls()?.play() }
+    }
+    private fun pause() {
+        playWhenReady = false
+        pausedAt = System.currentTimeMillis()
+        runCatching { player?.controls()?.setPause(true) }
+    }
 
     fun togglePlay() {
         if (SyncPlay.inGroup) {
@@ -512,6 +534,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     /** Where a jump is going while it's on its way (the time and seek bar show it at once) */
     private var pendingSeek: Long? = null
     private var lastTick = 0L
+    private var frozenTicks = 0
     private var pendingUntil = 0L
     private var seekJob: kotlinx.coroutines.Job? = null
     private var lastSeekAt = 0L
