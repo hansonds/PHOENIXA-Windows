@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
@@ -482,6 +483,24 @@ fun NovaLoader(modifier: Modifier = Modifier) {
                 brush = Brush.sweepGradient(listOf(Color.Transparent, Nova.Cyan, Nova.Violet)),
                 startAngle = rot, sweepAngle = 300f, useCenter = false,
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = 5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
+            )
+        }
+    }
+}
+
+/** Windows: a round Back button (top left) for pages without the top bar; Esc and the mouse's back button do the same */
+@Composable
+fun BackPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FocusSurface(onClick = onClick, modifier = modifier, shape = CircleShape, focusedScale = 1.08f, borderWidth = 0.dp, glow = false) { focused ->
+        Box(
+            Modifier.size(42.dp)
+                .background(if (focused) Nova.Focus else Nova.BgDeep.copy(alpha = 0.55f), CircleShape)
+                .border(1.dp, Nova.Stroke, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.AutoMirrored.Outlined.ArrowBack, "Back",
+                tint = if (focused) Nova.OnFocus else Nova.Text, modifier = Modifier.size(22.dp),
             )
         }
     }

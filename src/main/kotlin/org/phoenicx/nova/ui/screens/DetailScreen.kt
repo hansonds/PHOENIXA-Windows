@@ -624,7 +624,8 @@ private fun ActionRow(
     onReload: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    val tv = org.phoenicx.nova.NovaApp.instance.isTv
+    // Windows (wide window): named buttons in a wrapping row, like the TV
+    val tv = org.phoenicx.nova.NovaApp.instance.isTv || (org.phoenicx.nova.NovaApp.instance.isDesktop && !Lay.phone)
     // TV: the buttons stay inside the page and move to a second line if they don't fit (never cut or squeezed)
     // Phones: one line that slides sideways
     val rowMod = Modifier.onFocusChanged { f -> if (f.hasFocus) onFocusRow() }

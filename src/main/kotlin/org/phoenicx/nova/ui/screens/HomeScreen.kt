@@ -384,7 +384,8 @@ fun HomeScreen(nav: Navigator, state: HomeState) {
                                 }
                             }
                             // Phones: Watch together (SyncPlay), small, top right of the banner (TV has it in the top bar)
-                            if (!NovaApp.instance.isTv) org.phoenicx.nova.syncplay.SyncPlayButton(
+                            // (Windows, wide window: it's in the top bar, as on TV)
+                            if (!NovaApp.instance.isTv && (Lay.phone || !NovaApp.instance.isDesktop)) org.phoenicx.nova.syncplay.SyncPlayButton(
                                 item = null, compact = true, focusRequester = syncRequester,
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)

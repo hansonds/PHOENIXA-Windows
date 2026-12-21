@@ -157,13 +157,13 @@ object SelfTest {
         // Narrow window: the phone layout with the bottom bar
         val w = PlayerHost.mainWindow
         if (w is java.awt.Frame) {
-            javax.swing.SwingUtilities.invokeAndWait { w.extendedState = java.awt.Frame.NORMAL; w.setBounds(40, 20, 520, 720) }
+            w.extendedState = java.awt.Frame.NORMAL; w.setBounds(40, 20, 520, 720)
             delay(5000)
             shot("13-phone-layout-home")
             nav.push(Screen.Libraries); delay(3000); shot("14-phone-layout-library")
             movie?.let { nav.push(Screen.Detail(it.id)); delay(5000); shot("15-phone-layout-movie") }
             nav.tab(Screen.Home)
-            javax.swing.SwingUtilities.invokeAndWait { w.extendedState = java.awt.Frame.MAXIMIZED_BOTH }
+            w.extendedState = java.awt.Frame.MAXIMIZED_BOTH
             delay(4000)
         }
 

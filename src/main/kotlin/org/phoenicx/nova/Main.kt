@@ -335,6 +335,11 @@ fun NovaRoot() {
     }
     }
     if (showBottom) org.phoenicx.nova.ui.components.BottomNav(nav, haze, Modifier.align(Alignment.BottomCenter))
+    // Pages without the top bar (title, actor, Search & Add title): a Back button for the mouse (Esc works too)
+    val cur = nav.current
+    if (nav.stack.size > 1 && (cur is Screen.Detail || cur is Screen.Person || cur is Screen.TorviaTitle)) {
+        org.phoenicx.nova.ui.components.BackPill({ nav.back() }, Modifier.align(Alignment.TopStart).padding(14.dp))
+    }
     if (app.isTv || app.isDesktop) GlassLayer(glass)
     }
     }
