@@ -48,8 +48,6 @@ jobs:
         shell: pwsh
         run: |
           $app = "build\compose\binaries\main\app\PHOENIXA"
-          # Plugin cache so libVLC starts quickly
-          & "$app\app\resources\vlc\..\..\..\PHOENIXA.exe" --version 2>$null | Out-Null
           Compress-Archive -Path $app -DestinationPath "PHOENIXA-Windows-portable.zip"
           Copy-Item (Get-ChildItem build\compose\binaries\main\msi\*.msi | Select-Object -First 1).FullName "PHOENIXA-Windows.msi"
           Copy-Item (Get-ChildItem build\compose\binaries\main\exe\*.exe | Select-Object -First 1).FullName "PHOENIXA-Windows-Setup.exe"
