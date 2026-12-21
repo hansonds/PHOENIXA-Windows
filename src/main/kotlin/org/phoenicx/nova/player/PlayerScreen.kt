@@ -75,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -209,34 +210,19 @@ fun PlayerScreen(
     fun wake() { lastInput = System.currentTimeMillis(); if (saverOn) saverOn = false }
     fun fullscreenToggle() = onToggleFullscreen()
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            // Almost see-through: the video window below shows, but the mouse still lands here
-            .background(Color.Black.copy(alpha = 0.004f))
-            .pointerHoverIcon(if (!overlay && c.isPlaying && panel == Panel.None) hiddenPointer else PointerIcon.Default)
-            .onPointerEvent(PointerEventType.Move) { wake(); if (!overlay) overlay = true }
-            .onPointerEvent(PointerEventType.Scroll) { e ->
-                wake()
-                val dy = e.changes.firstOrNull()?.scrollDelta?.y ?: 0f
-                if (dy != 0f) { c.changeVolume(c.volume + if (dy < 0) 5 else -5); levels.show("volume", c.volume / 100f) }
-            }
-            .onPointerEvent(PointerEventType.Press) { e ->
-                wake()
-                if (e.buttons.isSecondaryPressed && c.error == null) panel = if (panel == Panel.Quick) Panel.None else Panel.Quick
-            }
-            .onPreviewKeyEvent { e ->
+    // Every key goes through here: the player window hands them over whatever has the keyboard focus
+    val keys: (androidx.compose.ui.input.key.KeyEvent) -> Boolean = keys@{ e ->
                 wake()
                 if (e.type == KeyEventType.KeyUp) {
                     if (e.key == repeatKey) { repeatKey = null; repeatCount = 0 }
-                    return@onPreviewKeyEvent false
+                    return@keys false
                 }
-                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                if (e.type != KeyEventType.KeyDown) return@keys false
                 if (e.key == repeatKey) repeatCount++ else { repeatKey = e.key; repeatCount = 0 }
 
-                if (c.error != null) return@onPreviewKeyEvent false
+                if (c.error != null) return@keys false
                 // A side panel is open: its list gets the arrows and Enter
-                if (panel != Panel.None || sheetOpen) return@onPreviewKeyEvent false
+                if (panel != Panel.None || sheetOpen) return@keys false
                 val step = if (repeatCount > 6) 30_000L else 10_000L
                 when (e.key) {
                     Key.Spacebar, Key.K, Key.MediaPlayPause, Key.Enter, Key.NumPadEnter -> { c.togglePlay(); overlay = true; true }
@@ -257,7 +243,35 @@ fun PlayerScreen(
                     Key.Z -> { c.cycleFit(); Toast.show(c.videoFitLabel); true }
                     else -> false
                 }
+                }
+    DisposableEffect(Unit) {
+        PlayerHost.keyHandler = keys
+        onDispose { if (PlayerHost.keyHandler === keys) PlayerHost.keyHandler = null }
+    }
+    PlayerHost.keyHandler = keys
+    // Watchdog: if nothing on screen has the keyboard focus (a panel closed), take it back
+    var anyFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(anyFocus, sheetOpen, panel) {
+        if (!anyFocus && !sheetOpen && panel == Panel.None) { delay(120); if (!anyFocus) refocus() }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            // Almost see-through: the video window below shows, but the mouse still lands here
+            .background(Color.Black.copy(alpha = 0.004f))
+            .pointerHoverIcon(if (!overlay && c.isPlaying && panel == Panel.None) hiddenPointer else PointerIcon.Default)
+            .onPointerEvent(PointerEventType.Move) { wake(); if (!overlay) overlay = true }
+            .onPointerEvent(PointerEventType.Scroll) { e ->
+                wake()
+                val dy = e.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                if (dy != 0f) { c.changeVolume(c.volume + if (dy < 0) 5 else -5); levels.show("volume", c.volume / 100f) }
             }
+            .onPointerEvent(PointerEventType.Press) { e ->
+                wake()
+                if (e.buttons.isSecondaryPressed && c.error == null) panel = if (panel == Panel.Quick) Panel.None else Panel.Quick
+            }
+            .onFocusChanged { anyFocus = it.hasFocus }
             .focusRequester(rootRequester)
             .focusable()
     ) {

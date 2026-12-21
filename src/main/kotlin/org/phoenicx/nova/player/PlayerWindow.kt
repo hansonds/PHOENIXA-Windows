@@ -73,6 +73,9 @@ object PlayerHost {
     private var windowedBounds: Rectangle? = null
     private var mediaPlayer: uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer? = null
 
+    /** The player screen's keyboard shortcuts (set by the screen) */
+    var keyHandler: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null
+
     /** Window size in pixels, for the controls' layout */
     private var overlaySize by mutableStateOf(IntSize.Zero)
 
@@ -139,7 +142,7 @@ object PlayerHost {
                     org.phoenicx.nova.platform.BackDispatcher.dispatch(); true
                 } else if (e.key == androidx.compose.ui.input.key.Key.F11 && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
                     toggleFullscreen(); true
-                } else back
+                } else back || (keyHandler?.invoke(e) ?: false)
             },
         ) {
             CompositionLocalProvider(LocalWindowSizePx provides overlaySize) {
