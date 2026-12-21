@@ -95,7 +95,8 @@ compose.desktop {
                 menuGroup = "PHOENIXA"
                 shortcut = true
                 menu = true
-                dirChooser = true
+                // Always into your own AppData folder on C: (installing for one user on another drive makes Windows Installer fail with "Could not set file security… Error 5")
+                dirChooser = false
                 perUserInstall = true
                 upgradeUuid = "6f2b3d0e-8a1c-4c5e-9b7a-2d4f1e8c7a90"
             }
