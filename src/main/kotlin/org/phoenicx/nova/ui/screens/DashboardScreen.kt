@@ -593,6 +593,685 @@ private fun ServerTab() {
 
 @Composable
 private fun TorviaTab(t: TorviaAdminInfo, reload: () -> Unit) {
+    // The same four parts as Torvia's own settings page on the server, plus its version and updates
+    var part by rememberSaveable { mutableIntStateOf(0) }
+    val st = remember { TorviaEdit() }
+    LaunchedEffect(Unit) { st.load() }
+    Column(Modifier.fillMaxSize()) {
+        SectionTop("Torvia", "Version ${t.installedVersion ?: "?"} · every Torvia setting, in one place") {
+            if (st.dirty) {
+                Text("Unsaved changes", style = NovaType.Label, color = Nova.Gold)
+                NovaButton("Save settings", Icons.Outlined.Save, primary = true) { st.save() }
+            }
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Overview", "Library & playback", "Search & Add", "Notifications", "Version").forEachIndexed { i, n ->
+                SortChip(n, part == i) { part = i }
+            }
+        }
+        StatusLine(st.status)
+        if (st.cfg == null) {
+            if (st.loadError != null) Note(st.loadError, false)
+            else Box(Modifier.size(56.dp)) { NovaLoader() }
+            return@Column
+        }
+        Box(Modifier.weight(1f)) {
+            when (part) {
+                0 -> TorviaOverview(st)
+                1 -> TorviaLibrary(st)
+                2 -> TorviaSearchPart(st)
+                3 -> TorviaPushPart(st, t)
+                else -> SectionBody { TorviaVersion(t, reload) }
+            }
+        }
+    }
+}
+
+/** Torvia's settings while you change them: what the server has, and what you changed */
+private class TorviaEdit {
+    val api = org.phoenicx.nova.data.TorviaSettingsApi(NovaApp.instance.api)
+    var cfg by mutableStateOf<org.json.JSONObject?>(null)
+    var loadError by mutableStateOf<String?>(null)
+    val changes = androidx.compose.runtime.mutableStateMapOf<String, Any?>()
+    val status = Status()
+    var saved by mutableIntStateOf(0)
+    val dirty get() = changes.isNotEmpty()
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
+
+    suspend fun load() {
+        runCatching { api.config() }.onSuccess { cfg = it; loadError = null }
+            .onFailure { loadError = it.message ?: "Couldn't read Torvia's settings." }
+    }
+
+    fun raw(k: String): Any? = if (changes.containsKey(k)) changes[k] else cfg?.opt(k)?.takeIf { it != org.json.JSONObject.NULL }
+    fun s(k: String) = raw(k)?.toString() ?: ""
+    fun b(k: String) = raw(k) == true
+    fun i(k: String, def: Int) = (raw(k) as? Number)?.toInt() ?: raw(k)?.toString()?.toIntOrNull() ?: def
+    fun ids(k: String): List<String> = when (val v = raw(k)) {
+        is org.json.JSONArray -> (0 until v.length()).map { v.optString(it) }
+        is List<*> -> v.map { it.toString() }
+        else -> emptyList()
+    }
+    fun set(k: String, v: Any?) {
+        val orig = cfg?.opt(k)?.takeIf { it != org.json.JSONObject.NULL }
+            ?.let { o -> if (o is org.json.JSONArray) (0 until o.length()).map { o.optString(it) } else o }
+        if (orig?.toString() == v?.toString() || (orig == null && v == "")) changes.remove(k) else changes[k] = v
+    }
+
+    fun save(after: () -> Unit = {}) {
+        if (!dirty) return
+        val send = changes.mapValues { (_, v) -> if (v is List<*>) org.json.JSONArray(v) else v }
+        scope.act(status, "Saved. Torvia uses the new settings right away.", after = { changes.clear(); load(); saved++; after() }) { api.save(send) }
+    }
+}
+
+@Composable
+private fun SaveBar(st: TorviaEdit) {
+    if (!st.dirty) return
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        NovaButton("Save settings", Icons.Outlined.Save, primary = true) { st.save() }
+        NovaButton("Undo changes", Icons.AutoMirrored.Outlined.Undo) { st.changes.clear() }
+    }
+}
+
+/** A small copy button for a folder or a link */
+@Composable
+private fun CopyButton(text: String, label: String = "Copy") {
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(done) { if (done) { delay(1500); done = false } }
+    NovaButton(if (done) "Copied ✓" else label, Icons.Outlined.ContentCopy, compact = true) {
+        org.phoenicx.nova.platform.Os.copy(text); done = true
+    }
+}
+
+@Composable
+private fun KeyValue(k: String, v: String, color: Color = Nova.Text) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+        Text(k, style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.weight(1f))
+        Text(v, style = NovaType.Button, color = color)
+    }
+}
+
+// ---------- Overview: sync, numbers, folders, bandwidth saved ----------
+
+@Composable
+private fun TorviaOverview(st: TorviaEdit) {
+    with(org.phoenicx.nova.data.TorviaSettingsApi) {
+        val scope = rememberCoroutineScope()
+        var s by remember { mutableStateOf<org.json.JSONObject?>(null) }
+        var err by remember { mutableStateOf<String?>(null) }
+        var tick by remember { mutableIntStateOf(0) }
+        var syncing by remember { mutableIntStateOf(0) }
+        LaunchedEffect(tick) {
+            runCatching { st.api.status() }.onSuccess { s = it; err = null }.onFailure { err = it.message }
+        }
+        // After "Sync now": look again every 5 seconds for a minute, like Torvia's page
+        LaunchedEffect(syncing) { if (syncing > 0) repeat(12) { delay(5000); tick++ } }
+        val syncStatus = rememberStatus()
+
+        SectionBody {
+            if (err != null) Note("Couldn't read Torvia's status: $err", false)
+            val last = s?.objOf("last")
+            val finished = last?.str("FinishedUtc")?.ifBlank { null }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                listOf("Movies", "Shows", "Episodes").forEach { k ->
+                    Panel(Modifier.weight(1f)) {
+                        Text(if (finished != null) "%,d".format(last?.int(k) ?: 0) else "—", style = NovaType.Title.copy(fontSize = 28.sp), color = Nova.Text)
+                        Text(if (k == "Shows") "Series" else k, style = NovaType.Label, color = Nova.TextDim)
+                    }
+                }
+            }
+            Label("Sync with TorBox")
+            Panel {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Sync, null, tint = Nova.Cyan, modifier = Modifier.size(26.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (finished == null) "Not synced yet" else (if ((last?.bool("Ok") == true)) "● " else "✕ ") + "Last sync " + AdminApi.ago(finished),
+                            style = NovaType.Section, color = if (finished != null && !(last?.bool("Ok") == true)) Nova.Rose else Nova.Text,
+                        )
+                        val msg = last?.str("Message").orEmpty()
+                        if (msg.isNotBlank()) Text(msg, style = NovaType.Label, color = if (finished != null && !(last?.bool("Ok") == true)) Nova.Rose else Nova.TextDim)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    NovaButton("Sync now", Icons.Outlined.Sync, primary = true) {
+                        scope.act(syncStatus, "Sync started. New titles show up when it's done.", after = { syncing++ }) { st.api.sync() }
+                    }
+                    val key = s?.str("refreshKey").orEmpty()
+                    if (key.isNotBlank()) CopyButton(st.api.base(st.s("PublicServerUrl")) + "/PhoenicxTorBox/Refresh?key=" + key, "Copy refresh link")
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "The refresh link starts a sync when it's opened in any browser, without signing in. Keep it private.",
+                    style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint,
+                )
+                StatusLine(syncStatus)
+            }
+
+            // Bandwidth saved this month
+            s?.objOf("stats")?.let { stt ->
+                val month = stt.long("MonthBytes")
+                val hours = Math.round(stt.long("MonthSeconds") / 360.0) / 10.0
+                val now = java.time.LocalDate.now()
+                val monthName = now.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) + " " + now.year
+                val next = now.withDayOfMonth(1).plusMonths(1)
+                Label("Bandwidth saved · $monthName")
+                Panel {
+                    Text(size(month * 2), style = NovaType.Title.copy(fontSize = 32.sp), color = Nova.Cyan)
+                    Text("Server traffic avoided by streaming straight from TorBox", style = NovaType.Label, color = Nova.TextDim)
+                    Spacer(Modifier.height(10.dp))
+                    KeyValue("TorBox → server (download)", size(month))
+                    KeyValue("Server → apps (upload)", size(month))
+                    KeyValue("Total", size(month * 2), Nova.Cyan)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "${stt.int("MonthPlays") ?: 0} plays · $hours h watched · starts from zero on ${next.dayOfMonth} ${next.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())}",
+                        style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint,
+                    )
+                }
+            }
+
+            // Library folders to add in Libraries
+            if (s != null) {
+                Label("Library folders")
+                Panel {
+                    Text(
+                        "Add each folder as its own library (Dashboard → Libraries → Add): type Movies for movie folders and Shows for series. Don't add the parent folder.",
+                        style = NovaType.Label, color = Nova.TextDim,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    val byTag = s!!.bool("byTag")
+                    val rows = mutableListOf<Triple<String, String, String>>()
+                    if (byTag) last?.arr("Tags").let { arr ->
+                        org.phoenicx.nova.data.TorviaSettingsApi.run { arr.objects() }.forEach { tg ->
+                            rows += Triple("Tag", tg.str("Tag") + " · ${tg.int("Titles") ?: 0} titles", tg.str("Path"))
+                        }
+                    }
+                    rows += Triple("Movies", if (byTag) "Untagged movies" else "Movies", s!!.str("moviesPath"))
+                    rows += Triple("Shows", if (byTag) "Untagged shows" else "Shows", s!!.str("showsPath"))
+                    if (byTag && rows.size == 2) Text("Tag folders appear here after a sync, once downloads on TorBox have tags.", style = NovaType.Label, color = Nova.TextFaint)
+                    rows.forEach { (type, name, path) ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Badge(type, Nova.Cyan)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(name, style = NovaType.Button, color = Nova.Text)
+                                Text(path, style = NovaType.Label.copy(fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = Nova.TextDim)
+                            }
+                            CopyButton(path)
+                        }
+                    }
+                    val skipped = last?.arr("Skipped")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+                    if (skipped.isNotEmpty()) {
+                        var open by remember { mutableStateOf(false) }
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            (if (open) "▾ " else "▸ ") + "${skipped.size} file name(s) could not be read. Fix them with Name fixes (Library & playback).",
+                            style = NovaType.Label, color = Nova.Gold,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).then(Modifier.padding(2.dp)),
+                        )
+                        NovaButton(if (open) "Hide" else "Show them", compact = true) { open = !open }
+                        if (open) Text(skipped.joinToString("\n"), style = NovaType.Label.copy(fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = Nova.TextDim)
+                    }
+                }
+            }
+            NovaButton("Refresh", Icons.Outlined.Refresh) { tick++ }
+        }
+    }
+}
+
+// ---------- Library & playback ----------
+
+@Composable
+private fun TorviaLibrary(st: TorviaEdit) {
+    with(org.phoenicx.nova.data.TorviaSettingsApi) {
+        val scope = rememberCoroutineScope()
+        var plan by remember { mutableStateOf<org.json.JSONObject?>(null) }
+        val keySt = rememberStatus()
+        val checkSt = rememberStatus()
+        var steps by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
+        LaunchedEffect(st.saved) { plan = runCatching { st.api.testKey() }.getOrNull() }
+
+        SectionBody {
+            Label("TorBox connection")
+            Panel {
+                Text("The key stays on the server. Apps never see it. Find it at torbox.app → Settings → API key.", style = NovaType.Label, color = Nova.TextDim)
+                Spacer(Modifier.height(10.dp))
+                NovaTextField(st.s("TorBoxApiKey"), { st.set("TorBoxApiKey", it.trim()) }, "TorBox API key", password = true, imeAction = ImeAction.Done)
+                plan?.takeIf { it.bool("ok") && it.str("plan").isNotBlank() }?.let { p ->
+                    Spacer(Modifier.height(10.dp))
+                    KeyValue("Plan", p.str("plan"))
+                    val exp = p.str("expiresUtc").ifBlank { null }
+                    if (exp != null && p.str("plan") != "Free") {
+                        val ms = AdminApi.parseUtc(exp)
+                        if (ms != null) {
+                            val days = Math.ceil((ms - System.currentTimeMillis()) / 86_400_000.0).toInt()
+                            val left = when { days < 0 -> ""; days == 0 -> " (today)"; days == 1 -> " (1 day left)"; else -> " ($days days left)" }
+                            val date = java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(ms))
+                            KeyValue(
+                                if (days < 0) "Expired" else if (p.bool("autoRenews")) "Renews" else "Expires", date + left,
+                                if (days < 0) Nova.Rose else if (days <= 7) Nova.Gold else Nova.Text,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                NovaButton("Test key", Icons.Outlined.Key, compact = true) {
+                    if (st.changes.containsKey("TorBoxApiKey")) { keySt.note = "Save the new key first, then test it." to false; return@NovaButton }
+                    scope.launch {
+                        keySt.busy = true
+                        val r = runCatching { st.api.testKey() }.getOrNull()
+                        keySt.busy = false
+                        keySt.note = if (r == null) "Couldn't check the key." to false else (if (r.bool("ok")) "✓ " else "✕ ") + r.str("message") to r.bool("ok")
+                        if (r != null) plan = r
+                    }
+                }
+                StatusLine(keySt)
+            }
+
+            Label("Sync")
+            Panel {
+                ChoiceRow(
+                    "How often Torvia checks TorBox", "For new and removed titles.",
+                    listOf(30 to "Every 30 minutes", 60 to "Every hour", 120 to "Every 2 hours", 180 to "Every 3 hours", 360 to "Every 6 hours",
+                        720 to "Every 12 hours", 1440 to "Once a day", 0 to "Only at startup and with Sync now")
+                        .let { l -> if (l.none { it.first == st.i("SyncIntervalMinutes", 180) }) l + (st.i("SyncIntervalMinutes", 180) to "Every ${st.i("SyncIntervalMinutes", 180)} minutes") else l }
+                        .map { it.first.toString() to it.second },
+                    st.i("SyncIntervalMinutes", 180).toString(),
+                ) { st.set("SyncIntervalMinutes", it.toInt()) }
+                Spacer(Modifier.height(10.dp))
+                NovaTextField(st.s("TimeZone"), { st.set("TimeZone", it.trim()) }, "Time zone", placeholder = "e.g. Asia/Kolkata or +05:30 (empty = the server's clock)", imeAction = ImeAction.Done)
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Used for the daily add limit and the monthly counter.", style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint, modifier = Modifier.weight(1f))
+                    NovaButton("Use my time zone (${java.util.TimeZone.getDefault().id})", compact = true) { st.set("TimeZone", java.util.TimeZone.getDefault().id) }
+                }
+                Spacer(Modifier.height(10.dp))
+                NovaTextField(st.s("LibraryPath"), { st.set("LibraryPath", it.trim()) }, "Library folder", placeholder = "Empty = the default folder", imeAction = ImeAction.Done)
+                Text("The folder on the server the titles are written to. Leave empty to use the default folder.", style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint)
+            }
+
+            Label("Playback")
+            Text("Video goes from TorBox to the app, not through the server.", style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.padding(start = 4.dp))
+            ToggleRow("Play straight from TorBox", "Apps open the TorBox link themselves.", st.b("DirectToClients")) { st.set("DirectToClients", it) }
+            ToggleRow(
+                "Convert when an app can't play the file",
+                "If a browser or app can't play a file's format (for example HEVC or DTS in a browser), Jellyfin converts it, through the server, instead of the app loading forever. Off = always send the file straight from TorBox.",
+                st.b("ConvertWhenNeeded"),
+            ) { st.set("ConvertWhenNeeded", it) }
+            ToggleRow("Nearest TorBox server for each viewer", "Your TorBox CDN setting must be on Auto.", st.b("NearestServerPerViewer")) { st.set("NearestServerPerViewer", it) }
+            NovaTextField(st.s("PublicServerUrl"), { st.set("PublicServerUrl", it.trim()) }, "Public server address", placeholder = "e.g. https://jellyfin.example.com (leave empty unless videos don't start behind a reverse proxy)", imeAction = ImeAction.Done)
+            Panel {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Check playback", style = NovaType.Section, color = Nova.Text)
+                        Text("Tests each step with one title. Can take up to a minute.", style = NovaType.Label, color = Nova.TextDim)
+                    }
+                    NovaButton("Check playback", Icons.Outlined.PlayCircleOutline, compact = true) {
+                        steps = emptyList()
+                        scope.act(checkSt, null) {
+                            steps = st.api.checkPlayback().arr("steps").objects()
+                        }
+                    }
+                }
+                StatusLine(checkSt)
+                steps.forEach { x ->
+                    Row(Modifier.padding(top = 6.dp)) {
+                        Text(if (x.bool("ok")) "✓ " else "✕ ", style = NovaType.Button, color = if (x.bool("ok")) Nova.Cyan else Nova.Rose)
+                        Text(x.str("name") + ": " + x.str("detail"), style = NovaType.Label, color = Nova.Text)
+                    }
+                }
+                if (steps.isNotEmpty() && steps.all { it.bool("ok") }) Text(
+                    "The server side works. If an app still loads forever, the app can't play that file's format or can't reach TorBox.",
+                    style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint, modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+
+            Label("What to include")
+            Text("Which TorBox downloads become library items.", style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.padding(start = 4.dp))
+            ToggleRow("A folder for each TorBox tag", "Each tag (e.g. movies, cinema, tv-shows) can be its own library. Keep movies and series in different tags.", st.b("FoldersByTag")) { st.set("FoldersByTag", it) }
+            ToggleRow("Usenet downloads", "", st.b("IncludeUsenet")) { st.set("IncludeUsenet", it) }
+            ToggleRow("Web downloads", "", st.b("IncludeWebDownloads")) { st.set("IncludeWebDownloads", it) }
+
+            Label("Name fixes")
+            Text("Only needed when a title comes out wrong. One per line:  text in the TorBox name = Title (Year)", style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.padding(start = 4.dp))
+            LongTextRow("Name fixes", st.s("NameFixes"), mono = true) { st.set("NameFixes", it) }
+
+            SaveBar(st)
+        }
+    }
+}
+
+// ---------- Search & Add ----------
+
+@Composable
+private fun TorviaSearchPart(st: TorviaEdit) {
+    with(org.phoenicx.nova.data.TorviaSettingsApi) {
+        val scope = rememberCoroutineScope()
+        var status by remember { mutableStateOf<org.json.JSONObject?>(null) }
+        var users by remember { mutableStateOf<List<org.phoenicx.nova.data.AdminUser>>(emptyList()) }
+        var adds by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
+        var addsTick by remember { mutableIntStateOf(0) }
+        var removeAsk by remember { mutableStateOf<org.json.JSONObject?>(null) }
+        val addSt = rememberStatus()
+        LaunchedEffect(st.saved) {
+            status = runCatching { st.api.searchStatus() }.getOrNull()
+            users = runCatching { full.users() }.getOrDefault(emptyList())
+        }
+        LaunchedEffect(addsTick) { adds = runCatching { st.api.adds(30).arr("items").objects() }.getOrDefault(emptyList()) }
+
+        Box(Modifier.fillMaxSize()) {
+            SectionBody {
+                Panel {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Search, null, tint = Nova.Cyan, modifier = Modifier.size(26.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            val ready = status?.bool("ready") == true
+                            Text(
+                                when { status == null -> "Search & Add"; ready -> "● Ready"; else -> "Needs a TMDB key below and the TorBox key (Library & playback)" },
+                                style = NovaType.Section, color = if (status != null && !ready) Nova.Rose else Nova.Text,
+                            )
+                            Text(
+                                "Allowed users search a title, pick a release TorBox already has, and it's added to TorBox with a tag. Torvia then brings it into the library.",
+                                style = NovaType.Label, color = Nova.TextDim,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    val web = st.api.base(st.s("PublicServerUrl")) + "/TorviaSearch/Web"
+                    Text(web, style = NovaType.Label.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp), color = Nova.TextDim)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        NovaButton("Open the web page", Icons.Outlined.Search, compact = true) { org.phoenicx.nova.platform.Os.openUrl(web) }
+                        CopyButton(web, "Copy link")
+                    }
+                }
+
+                Label("Keys & sources")
+                NovaTextField(st.s("TmdbApiKey"), { st.set("TmdbApiKey", it.trim()) }, "TMDB API key", password = true, placeholder = "themoviedb.org → Settings → API (v3 key or v4 token)", imeAction = ImeAction.Done)
+                NovaTextField(st.s("TorrentioUrl"), { st.set("TorrentioUrl", it.trim()) }, "Torrentio address", placeholder = "https://torrentio.strem.fun", imeAction = ImeAction.Done)
+                Text("Default https://torrentio.strem.fun. A configured Torrentio link works too.", style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint, modifier = Modifier.padding(start = 4.dp))
+                NovaTextField(st.s("TorrentioUrl2"), { st.set("TorrentioUrl2", it.trim()) }, "Second source (optional)", placeholder = "Install or manifest link", imeAction = ImeAction.Done)
+                Text(
+                    "Searched together with the first, and the results are joined. Use it for a Torrentio link set up for other languages or sites, or another Torrentio-style source.",
+                    style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint, modifier = Modifier.padding(start = 4.dp),
+                )
+
+                Label("Tags")
+                Text("Use the same tags as your library folders.", style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.padding(start = 4.dp))
+                NovaTextField(st.s("Tags"), { st.set("Tags", it) }, "Tags users can pick", placeholder = "Comma separated, e.g. movies, tv-shows, cinema", imeAction = ImeAction.Done)
+                val tagList = st.s("Tags").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                if (tagList.isNotEmpty()) {
+                    ChoiceRow("Default tag for movies", "", tagList.map { it to it }.let { l -> if (st.s("MovieTag") in tagList || st.s("MovieTag").isBlank()) l else l + (st.s("MovieTag") to st.s("MovieTag")) }, st.s("MovieTag")) { st.set("MovieTag", it) }
+                    ChoiceRow("Default tag for TV shows", "", tagList.map { it to it }.let { l -> if (st.s("TvTag") in tagList || st.s("TvTag").isBlank()) l else l + (st.s("TvTag") to st.s("TvTag")) }, st.s("TvTag")) { st.set("TvTag", it) }
+                }
+
+                Label("Who can use it")
+                Text("Admins can always use it, with no daily limit.", style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.padding(start = 4.dp))
+                ToggleRow("Every user on this server", "", st.b("AllowAllUsers")) { st.set("AllowAllUsers", it) }
+                if (!st.b("AllowAllUsers")) {
+                    val allowed = st.ids("AllowedUserIds")
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        users.forEach { u ->
+                            val on = u.isAdmin || allowed.any { sameId(it, u.id) }
+                            SortChip((if (on) "✓ " else "") + u.name + if (u.isAdmin) " · admin" else "", on) {
+                                if (u.isAdmin) return@SortChip
+                                val now = allowed.filterNot { sameId(it, u.id) }
+                                st.set("AllowedUserIds", if (on) now else now + u.id)
+                            }
+                        }
+                    }
+                }
+                NumberRow(
+                    "Daily limit per user", "Titles one user may add per day. Resets at midnight in the time zone set in Library & playback.",
+                    st.i("DailyLimitPerUser", 10), 1, 0, 500, show = { if (it == 0) "No limit" else it.toString() },
+                ) { st.set("DailyLimitPerUser", it) }
+
+                Label("Options")
+                ToggleRow(
+                    "Users can add their own magnet link or torrent file",
+                    "They pick the movie or show and a tag for it. If TorBox doesn't have it cached, TorBox downloads it, which uses one of your download slots. Admins can always do this.",
+                    st.b("AllowOwnTorrents"),
+                ) { st.set("AllowOwnTorrents", it) }
+                ToggleRow("Show CAM/TS releases", "Marked ⚠️ and always listed last.", st.b("ShowCam")) { st.set("ShowCam", it) }
+                ToggleRow("Stream link for apps after adding", "Apps can offer \"Play now\" before the library has the title.", st.b("ReturnStreamLink")) { st.set("ReturnStreamLink", it) }
+                SaveBar(st)
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { Label("Recent adds") }
+                    NovaButton("Refresh", Icons.Outlined.Refresh, compact = true) { addsTick++ }
+                }
+                StatusLine(addSt)
+                Panel {
+                    if (adds.isEmpty()) Text("Nothing added yet.", style = NovaType.Label, color = Nova.TextDim)
+                    adds.forEach { a ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(a.str("name").ifBlank { a.str("title") }, style = NovaType.Button, color = Nova.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                    Spacer(Modifier.width(8.dp))
+                                    if (a.str("tag").isNotBlank()) Badge(a.str("tag"), Nova.Cyan)
+                                }
+                                val pct = a.int("downloadPercent")
+                                Text(
+                                    listOfNotNull(
+                                        a.str("userName"),
+                                        a.str("when").ifBlank { null }?.let { AdminApi.ago(it) },
+                                        a.str("quality").ifBlank { null },
+                                        a.long("size").takeIf { it > 0 }?.let { size(it) },
+                                        pct?.takeIf { it in 0..99 }?.let { "downloading $it%" },
+                                        if (a.str("jellyfinItemId").isNotBlank()) "in the library" else null,
+                                    ).joinToString(" · "),
+                                    style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextDim,
+                                )
+                            }
+                            if (a.bool("canRemove")) SmallIconButton(Icons.Outlined.DeleteOutline) { removeAsk = a }
+                        }
+                    }
+                }
+            }
+            removeAsk?.let { a ->
+                ConfirmDialog(
+                    "Remove this add?", "\"${a.str("name").ifBlank { a.str("title") }}\" is removed, and deleted from TorBox when nobody else needs it.", "Remove",
+                    onConfirm = {
+                        removeAsk = null
+                        scope.launch {
+                            addSt.busy = true
+                            addSt.note = runCatching { st.api.removeAdd(a.str("id")) }.fold({ it to true }, { (it.message ?: "Couldn't remove it.") to false })
+                            addSt.busy = false
+                            addsTick++
+                        }
+                    },
+                    onDismiss = { removeAsk = null },
+                )
+            }
+        }
+    }
+}
+
+// ---------- Notifications (push) and messages ----------
+
+@Composable
+private fun TorviaPushPart(st: TorviaEdit, t: TorviaAdminInfo) {
+    with(org.phoenicx.nova.data.TorviaSettingsApi) {
+        val scope = rememberCoroutineScope()
+        var ps by remember { mutableStateOf<org.json.JSONObject?>(null) }
+        var tick by remember { mutableIntStateOf(0) }
+        var sent by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
+        var users by remember { mutableStateOf<List<org.phoenicx.nova.data.AdminUser>>(emptyList()) }
+        var gs by remember { mutableStateOf("") }
+        var sa by remember { mutableStateOf("") }
+        var gsReplace by remember { mutableStateOf(false) }
+        var saReplace by remember { mutableStateOf(false) }
+        var showSetup by remember { mutableStateOf(false) }
+        val testSt = rememberStatus()
+        val fileSt = rememberStatus()
+        val sentSt = rememberStatus()
+        LaunchedEffect(tick, st.saved) {
+            ps = runCatching { st.api.pushStatus() }.getOrNull()
+            sent = runCatching { st.api.messages() }.getOrDefault(emptyList())
+            if (users.isEmpty()) users = runCatching { full.users() }.getOrDefault(emptyList())
+        }
+
+        SectionBody {
+            Panel {
+                val p = ps
+                Text(
+                    when { p == null -> "Push notifications"; p.bool("ready") -> "● On"; p.bool("enabled") -> "● Switched on, but not set up yet: add both files below"; else -> "○ Off" },
+                    style = NovaType.Section, color = when { p == null -> Nova.Text; p.bool("ready") -> Nova.Cyan; p.bool("enabled") -> Nova.Rose; else -> Nova.TextDim },
+                )
+                Text(
+                    "PHOENIXA shows \"New on PHOENIXA\" on your users' phones as soon as a new movie, series or episode is added. Each user only hears about titles they can see. Sent through Firebase Cloud Messaging (free).",
+                    style = NovaType.Label, color = Nova.TextDim,
+                )
+                if (p != null) {
+                    Spacer(Modifier.height(8.dp))
+                    KeyValue("Registered devices", (p.int("devices") ?: 0).toString() + (p.int("users")?.takeIf { it > 0 }?.let { " ($it user${if (it == 1) "" else "s"})" } ?: ""))
+                    KeyValue("Yours", (p.int("myDevices") ?: 0).toString())
+                    p.str("warning").ifBlank { null }?.let { Note(it, false) }
+                }
+                Spacer(Modifier.height(10.dp))
+                NovaButton("Send test to my devices", Icons.AutoMirrored.Outlined.Send, compact = true) {
+                    scope.launch {
+                        testSt.busy = true
+                        testSt.note = runCatching { st.api.pushTest() }.fold(
+                            { if (it) "✓ Sent. It should arrive on your phone in a few seconds." to true else "None of your phones are registered yet: open PHOENIXA on your phone and allow notifications." to false },
+                            { (it.message ?: "Couldn't send the test.") to false },
+                        )
+                        testSt.busy = false
+                    }
+                }
+                StatusLine(testSt)
+            }
+
+            Label("Send a message to your users")
+            MessageComposer(t)
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { Label("Sent messages") }
+                NovaButton("Refresh", Icons.Outlined.Refresh, compact = true) { tick++ }
+            }
+            StatusLine(sentSt)
+            Panel {
+                if (sent.isEmpty()) Text("No messages sent yet.", style = NovaType.Label, color = Nova.TextDim)
+                sent.forEach { m ->
+                    val ids = m.arr("userIds")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+                    val who = if (ids.isEmpty()) "Everyone" else ids.joinToString(", ") { id -> users.firstOrNull { sameId(it.id, id) }?.name ?: "removed user" }
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(m.str("title").ifBlank { "PHOENIXA" }, style = NovaType.Button, color = Nova.Text)
+                            Text(m.str("body"), style = NovaType.Label, color = Nova.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOfNotNull(m.str("sentAt").ifBlank { null }?.let { AdminApi.exact(it) }, "To: $who").joinToString(" · "),
+                                style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint,
+                            )
+                        }
+                        SmallIconButton(Icons.Outlined.DeleteOutline) {
+                            scope.act(sentSt, "Deleted. TVs won't show it any more.", after = { tick++ }) { st.api.deleteMessage(m.str("id")) }
+                        }
+                    }
+                }
+            }
+
+            Label("Notifications")
+            Text("Phones sign up by themselves when PHOENIXA is opened.", style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.padding(start = 4.dp))
+            ToggleRow(
+                "Send push notifications to PHOENIXA",
+                "Several titles added together arrive as one notification. A full library scan (more than 50 new items at once) sends nothing.",
+                st.b("PushEnabled"),
+            ) { st.set("PushEnabled", it) }
+            ToggleRow(
+                "Also when a movie or series is removed",
+                "\"Removed a movie / Removed a show: Name (Year) removed\". Not sent when Torvia only renames or moves a title, or another copy is still there.",
+                st.raw("PushRemovals") != false,
+            ) { st.set("PushRemovals", it) }
+            SaveBar(st)
+
+            Label("Setup (once, about 10 minutes, free)")
+            Panel {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("You only need a Google account. No coding.", style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.weight(1f))
+                    NovaButton(if (showSetup) "Hide the steps" else "Show the steps", compact = true) { showSetup = !showSetup }
+                }
+                if (showSetup) {
+                    val stepsText = listOf(
+                        "Create a Firebase project. Open console.firebase.google.com and sign in. Press Create a project (or Add project). Any name works, e.g. PHOENIXA. Switch Google Analytics off, then press Create project.",
+                        "Add the Android app. On the project page press the Android icon (or Add app → Android). Package name: org.phoenicx.nova (copy it with the button below). Leave the SHA-1 empty. Press Register app.",
+                        "Download google-services.json. Skip the code screens with Next and finish with Continue to console.",
+                        "Download the service account key: ⚙️ next to Project Overview → Project settings → Service accounts → Generate new private key → Generate key. Keep this file private.",
+                        "Add both files below with Choose file… (or paste their text).",
+                        "Switch on \"Send push notifications to PHOENIXA\" above and press Save settings. The status at the top turns On. You can then delete the downloaded key file.",
+                        "Test it: open PHOENIXA on your phone and allow notifications. \"Yours\" shows 1 or more; press Send test to my devices.",
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    stepsText.forEachIndexed { i, x ->
+                        Row(Modifier.padding(vertical = 4.dp)) {
+                            Text("${i + 1}", style = NovaType.Button, color = Nova.Cyan, modifier = Modifier.width(24.dp))
+                            Text(x, style = NovaType.Label, color = Nova.Text)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CopyButton("org.phoenicx.nova", "Copy package name")
+                        NovaButton("Open Firebase console", compact = true) { org.phoenicx.nova.platform.Os.openUrl("https://console.firebase.google.com") }
+                    }
+                    Text(
+                        "Each server owner makes their own free Firebase project; PHOENIXA picks up the settings from the server it's signed in to. Phones need Google Play services (Fire TV doesn't have them).",
+                        style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint, modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+
+            val p = ps
+            FileBox(
+                "google-services.json", "The Firebase settings of the PHOENIXA app. Not secret.",
+                if (p?.bool("hasGoogleServices") == true) "Saved (project ${p.str("projectId")})" else null, gsReplace, { gsReplace = true }, gs,
+            ) { gs = it }
+            FileBox(
+                "Service account key", "Lets the server send the messages. Kept secret on the server and never shown again.",
+                p?.str("serviceAccountEmail")?.ifBlank { null }?.let { "Service account saved ($it)" }, saReplace, { saReplace = true }, sa,
+            ) { sa = it }
+            if (gs.isNotBlank() || sa.isNotBlank()) NovaButton("Save files", Icons.Outlined.Save, primary = true) {
+                scope.act(fileSt, "Saved.", after = { gs = ""; sa = ""; gsReplace = false; saReplace = false; tick++ }) {
+                    if (gs.isNotBlank()) st.api.saveGoogleServices(gs.trim())
+                    if (sa.isNotBlank()) st.api.saveServiceAccount(sa.trim())
+                }
+            }
+            StatusLine(fileSt)
+        }
+    }
+}
+
+/** One of the two Firebase files: saved, or choose / paste it */
+@Composable
+private fun FileBox(title: String, desc: String, saved: String?, replace: Boolean, onReplace: () -> Unit, text: String, onText: (String) -> Unit) {
+    Panel {
+        Text(title, style = NovaType.Section, color = Nova.Text)
+        Text(desc, style = NovaType.Label, color = Nova.TextDim)
+        Spacer(Modifier.height(10.dp))
+        if (saved != null && !replace) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("✓ $saved", style = NovaType.Label, color = Nova.Cyan, modifier = Modifier.weight(1f))
+                NovaButton("Replace", compact = true) { onReplace() }
+            }
+        } else {
+            NovaButton("Choose file…", Icons.Outlined.FolderOpen, compact = true) {
+                org.phoenicx.nova.platform.Os.pickFile(title, "json")?.let { f -> runCatching { onText(f.readText()) } }
+            }
+            Spacer(Modifier.height(8.dp))
+            LongTextRow("Or paste it here", text, mono = true, onChange = onText)
+        }
+    }
+}
+
+// ---------- Version and updates ----------
+
+@Composable
+private fun TorviaVersion(t: TorviaAdminInfo, reload: () -> Unit) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
@@ -612,78 +1291,48 @@ private fun TorviaTab(t: TorviaAdminInfo, reload: () -> Unit) {
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.padding(horizontal = Lay.side).widthIn(max = 760.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Label("Torvia")
-            Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.Sync, null, tint = Nova.Cyan, modifier = Modifier.size(26.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Sync with TorBox", style = NovaType.Section, color = Nova.Text)
-                        Text(t.lastSync?.let { "Last sync: $it" } ?: "Brings in what's new in your TorBox", style = NovaType.Label, color = Nova.TextDim)
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                NovaButton("Sync now", Icons.Outlined.Sync, primary = true) {
-                    run("Sync started. It runs on the server; new titles show up when it's done.") { admin.syncTorvia() }
-                }
-            }
-
-            if (busy) Box(Modifier.size(56.dp)) { NovaLoader() }
-            Note(notice?.first, notice?.second ?: true)
-
-            if (t.pushEnabled) {
-                Label("Send a message")
-                MessageComposer(t)
-            }
-            Label("Version")
-            Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.SystemUpdate, null, tint = Nova.Cyan, modifier = Modifier.size(26.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Version ${t.installedVersion ?: "?"}", style = NovaType.Section, color = Nova.Text)
-                        Text(
-                            when {
-                                needsRestart -> "Update installed. Restart the server to finish."
-                                newer -> "Version ${t.latestVersion} is available"
-                                t.latestVersion != null -> "Up to date"
-                                else -> "Couldn't check for updates (is the Torvia repository added in Plugins → Repositories?)"
-                            },
-                            style = NovaType.Label, color = if (newer || needsRestart) Nova.Gold else Nova.TextDim,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.SystemUpdate, null, tint = Nova.Cyan, modifier = Modifier.size(26.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Version ${t.installedVersion ?: "?"}", style = NovaType.Section, color = Nova.Text)
+                Text(
                     when {
-                        needsRestart -> NovaButton("Restart server", Icons.Outlined.RestartAlt, primary = true) { confirmRestart = true }
-                        newer -> NovaButton("Update to ${t.latestVersion}", Icons.Outlined.SystemUpdate, primary = true) {
-                            run("Torvia ${t.latestVersion} is installed. Restart the server to finish.", after = { needsRestart = true }) {
-                                admin.updateTorvia(t.latestVersion!!, t.updateFrom, t.packageName)
-                            }
-                        }
-                        else -> NovaButton("Check again", Icons.Outlined.Refresh) { notice = null; reload() }
+                        needsRestart -> "Update installed. Restart the server to finish."
+                        newer -> "Version ${t.latestVersion} is available"
+                        t.latestVersion != null -> "Up to date"
+                        else -> "Couldn't check for updates (is the Torvia repository added in Plugins → Repositories?)"
+                    },
+                    style = NovaType.Label, color = if (newer || needsRestart) Nova.Gold else Nova.TextDim,
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            when {
+                needsRestart -> NovaButton("Restart server", Icons.Outlined.RestartAlt, primary = true) { confirmRestart = true }
+                newer -> NovaButton("Update to ${t.latestVersion}", Icons.Outlined.SystemUpdate, primary = true) {
+                    run("Torvia ${t.latestVersion} is installed. Restart the server to finish.", after = { needsRestart = true }) {
+                        admin.updateTorvia(t.latestVersion!!, t.updateFrom, t.packageName)
                     }
                 }
+                else -> NovaButton("Check again", Icons.Outlined.Refresh) { notice = null; reload() }
             }
-
-            Spacer(Modifier.height(Lay.listBottom(60.dp)))
         }
-
-        if (confirmRestart) ConfirmDialog(
-            "Restart the server?", "Playback stops for everyone for about a minute while the server restarts.", "Restart",
-            onConfirm = {
-                confirmRestart = false
-                run("The server is restarting. It's back in about a minute.", after = { needsRestart = false }) { admin.restart() }
-            },
-            onDismiss = { confirmRestart = false }, icon = Icons.Outlined.RestartAlt,
-        )
     }
+    if (busy) Box(Modifier.size(56.dp)) { NovaLoader() }
+    Note(notice?.first, notice?.second ?: true)
+    Text("Torvia: made by Hanson D · phoenicx.org", style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint, modifier = Modifier.padding(start = 4.dp))
+
+    if (confirmRestart) ConfirmDialog(
+        "Restart the server?", "Playback stops for everyone for about a minute while the server restarts.", "Restart",
+        onConfirm = {
+            confirmRestart = false
+            run("The server is restarting. It's back in about a minute.", after = { needsRestart = false }) { admin.restart() }
+        },
+        onDismiss = { confirmRestart = false }, icon = Icons.Outlined.RestartAlt,
+    )
 }
 
 /** The owner's own message to everyone (or to one user): a phone notification, and a banner on TVs */
