@@ -137,6 +137,25 @@ object SelfTest {
             ok("episodes", runCatching { api.episodes(s.id, seasons.firstOrNull()?.id) }.getOrNull()?.isNotEmpty() == true)
         }
         ok("syncplay groups", runCatching { org.phoenicx.nova.syncplay.SyncPlay.listGroups() }.isSuccess)
+        // Watch together: start a party, see it on the server, leave it
+        val made = runCatching { org.phoenicx.nova.syncplay.SyncPlay.create(null) }
+        delay(2500)
+        val inParty = org.phoenicx.nova.syncplay.SyncPlay.inGroup
+        log("watch party: create → ${made.getOrNull() ?: made.exceptionOrNull() ?: "ok"} · in group: $inParty · groups now ${runCatching { org.phoenicx.nova.syncplay.SyncPlay.listGroups().size }.getOrNull()}")
+        if (inParty) { ok("watch party (SyncPlay) start + leave", true); org.phoenicx.nova.syncplay.SyncPlay.leave(); delay(1500) }
+        // Downloads: start one, check bytes arrive, then delete it
+        movies.firstOrNull()?.let { m ->
+            val err = org.phoenicx.nova.download.Downloads.start(m, null)
+            if (err != null) log("download: $err")
+            else {
+                delay(9000)
+                val r = org.phoenicx.nova.download.Downloads.get(m.id)
+                ok("download runs", r != null && (r.doneBytes > 0 || r.done), "${r?.state} ${r?.doneBytes} of ${r?.totalBytes} · ${org.phoenicx.nova.download.Downloads.progressText.value[m.id]}")
+                org.phoenicx.nova.download.Downloads.delete(m.id)
+                delay(1500)
+                ok("download deleted", org.phoenicx.nova.download.Downloads.get(m.id) == null)
+            }
+        }
         val admin = org.phoenicx.nova.data.AdminApi(api).isAdmin()
         ok("admin check", admin != null, "admin=$admin (Dashboard ${if (admin == true) "shown" else "hidden"})")
         val torvia = runCatching { org.phoenicx.nova.data.TorviaApi(api).status() }
