@@ -6,9 +6,13 @@ plugins {
     id("org.jetbrains.compose") version "1.8.2"
 }
 
-/** PHOENIXA for Windows version (X.Y.Z, each part 0-9) and build number */
-val appVersion = "1.0.0"
-val buildNumber = 1
+/**
+ * PHOENIXA for Windows version X.Y.Z (each part 0-9: 1.0.9 → 1.1.0 … 1.9.9 → 2.0.0) and build number.
+ * Every build on GitHub gets the next version by itself, so a new installer always updates the
+ * installed PHOENIXA (Windows only updates when the version number goes up).
+ */
+val buildNumber = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0) + 100
+val appVersion = "${buildNumber / 100}.${(buildNumber / 10) % 10}.${buildNumber % 10}"
 
 group = "org.phoenicx.nova"
 version = appVersion
