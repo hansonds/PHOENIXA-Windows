@@ -1,2 +1,340 @@
 package org.phoenicx.nova
-fun main() {}
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowPosition
+import androidx.compose.ui.window.application
+import androidx.compose.ui.window.rememberWindowState
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.disk.DiskCache
+import coil3.memory.MemoryCache
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import dev.chrisbanes.haze.hazeSource
+import kotlinx.coroutines.launch
+import okio.Path.Companion.toOkioPath
+import org.phoenicx.nova.platform.AppDirs
+import org.phoenicx.nova.platform.AppLifecycle
+import org.phoenicx.nova.platform.BackDispatcher
+import org.phoenicx.nova.platform.BackHandler
+import org.phoenicx.nova.platform.Notifier
+import org.phoenicx.nova.platform.RefreshDispatcher
+import org.phoenicx.nova.platform.ToastHost
+import org.phoenicx.nova.player.PlayerActivity
+import org.phoenicx.nova.player.PlayerHost
+import org.phoenicx.nova.ui.Navigator
+import org.phoenicx.nova.ui.Screen
+import org.phoenicx.nova.ui.components.GlassLayer
+import org.phoenicx.nova.ui.components.InputMode
+import org.phoenicx.nova.ui.screens.DetailScreen
+import org.phoenicx.nova.ui.screens.FavoritesScreen
+import org.phoenicx.nova.ui.screens.HomeScreen
+import org.phoenicx.nova.ui.screens.HomeState
+import org.phoenicx.nova.ui.screens.LibraryScreen
+import org.phoenicx.nova.ui.screens.LoginScreen
+import org.phoenicx.nova.ui.screens.PersonScreen
+import org.phoenicx.nova.ui.screens.SearchScreen
+import org.phoenicx.nova.ui.screens.SettingsScreen
+import org.phoenicx.nova.ui.theme.Lay
+import org.phoenicx.nova.ui.theme.LocalWindowSizePx
+import org.phoenicx.nova.ui.theme.NovaTheme
+
+/** What the Android app's main screen (MainActivity) shared with the rest of the app */
+object MainScreen {
+    /** A title to open as soon as the app is showing (from a notification) */
+    val pendingOpen = mutableStateOf<String?>(null)
+    /** pendingOpen value meaning "the Downloads page" */
+    const val DOWNLOADS = "#downloads"
+}
+
+fun main() {
+    // Smooth, sharp drawing on high-DPI screens
+    System.setProperty("sun.java2d.uiScale.enabled", "true")
+    val app = NovaApp.create()
+    app.startUp()
+
+    // Pictures: shared memory cache, and up to 250 MB on disk (oldest removed first)
+    SingletonImageLoader.setSafe { ctx ->
+        ImageLoader.Builder(ctx)
+            .components { add(OkHttpNetworkFetcherFactory(callFactory = { app.api.http })) }
+            .memoryCache { MemoryCache.Builder().maxSizePercent(ctx, 0.20).build() }
+            .diskCache {
+                DiskCache.Builder().directory(AppDirs.cache.resolve("images").toOkioPath()).maxSizeBytes(250L * 1024 * 1024).build()
+            }
+            .crossfade(250)
+            .build()
+    }
+
+    // The mouse's Back button, and which of mouse / keyboard was used last (for the highlight)
+    java.awt.Toolkit.getDefaultToolkit().addAWTEventListener({ e ->
+        when (e) {
+            is java.awt.event.MouseEvent -> {
+                if (e.id == java.awt.event.MouseEvent.MOUSE_MOVED || e.id == java.awt.event.MouseEvent.MOUSE_PRESSED) InputMode.keyboard = false
+                if (e.id == java.awt.event.MouseEvent.MOUSE_RELEASED && e.button == 4) BackDispatcher.dispatch()
+            }
+        }
+    }, java.awt.AWTEvent.MOUSE_EVENT_MASK or java.awt.AWTEvent.MOUSE_MOTION_EVENT_MASK)
+
+    application {
+        val prefs = app.prefs
+        // Where the window was last time
+        val saved = prefs.windowBounds?.split(',')?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 5 }
+        val state = rememberWindowState(
+            placement = if (saved == null || saved[4] == 1) WindowPlacement.Maximized else WindowPlacement.Floating,
+            position = if (saved != null && saved[4] == 0) WindowPosition(saved[0].dp, saved[1].dp) else WindowPosition(Alignment.Center),
+            size = if (saved != null && saved[4] == 0) DpSize(saved[2].dp, saved[3].dp) else DpSize(1440.dp, 900.dp),
+        )
+        fun saveBounds() {
+            val max = if (state.placement == WindowPlacement.Floating) 0 else 1
+            val p = state.position
+            prefs.windowBounds = listOf(
+                if (p is WindowPosition.Absolute) p.x.value.toInt() else 100,
+                if (p is WindowPosition.Absolute) p.y.value.toInt() else 100,
+                state.size.width.value.toInt(), state.size.height.value.toInt(), max,
+            ).joinToString(",")
+        }
+        Window(
+            onCloseRequest = {
+                saveBounds()
+                PlayerHost.shutdown()
+                Notifier.remove()
+                exitApplication()
+            },
+            state = state,
+            title = "PHOENIXA",
+            icon = painterResource("icons/app.png"),
+            onPreviewKeyEvent = { e ->
+                if (e.type == KeyEventType.KeyDown) when (e.key) {
+                    Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.Tab -> InputMode.keyboard = true
+                    else -> {}
+                }
+                if (e.type != KeyEventType.KeyDown) return@Window false
+                when {
+                    // Esc (and Alt+←): Back, like the remote's Back button. Full screen and nothing to go back to: leave full screen
+                    e.key == Key.Escape || (e.key == Key.DirectionLeft && e.isAltPressed) -> {
+                        if (BackDispatcher.dispatch()) true
+                        else if (state.placement == WindowPlacement.Fullscreen) { state.placement = WindowPlacement.Maximized; true }
+                        else false
+                    }
+                    e.key == Key.F11 -> {
+                        state.placement = if (state.placement == WindowPlacement.Fullscreen) WindowPlacement.Maximized else WindowPlacement.Fullscreen
+                        true
+                    }
+                    e.key == Key.F5 -> RefreshDispatcher.dispatch()
+                    // Ctrl+F: PHOENIXA's Search, from anywhere (like the remote's Search key)
+                    e.key == Key.F && e.isCtrlPressed -> { org.phoenicx.nova.search.VoiceSearch.open(); true }
+                    else -> false
+                }
+            },
+        ) {
+            remember {
+                PlayerHost.mainWindow = window
+                window.minimumSize = java.awt.Dimension(480, 560)
+                Notifier.bringToFront = {
+                    javax.swing.SwingUtilities.invokeLater {
+                        if (state.isMinimized) state.isMinimized = false
+                        window.toFront(); window.requestFocus()
+                    }
+                }
+                // Coming back to PHOENIXA after a while: Home and title pages refresh (Android's onResume)
+                var leftAt = 0L
+                window.addWindowFocusListener(object : java.awt.event.WindowFocusListener {
+                    override fun windowGainedFocus(e: java.awt.event.WindowEvent) {
+                        if (leftAt > 0 && System.currentTimeMillis() - leftAt > 30_000 && !PlayerHost.isOpen) AppLifecycle.resumed()
+                    }
+                    override fun windowLostFocus(e: java.awt.event.WindowEvent) { leftAt = System.currentTimeMillis() }
+                })
+                0
+            }
+            var sizePx by remember { mutableStateOf(IntSize.Zero) }
+            Box(Modifier.fillMaxSize().onSizeChanged { sizePx = it; Lay.update(it.width, it.height) }) {
+                CompositionLocalProvider(LocalWindowSizePx provides sizePx) {
+                    NovaTheme {
+                        Box {
+                            NovaRoot()
+                            // SyncPlay: its menu, its short messages, and opening the player when the group starts something
+                            org.phoenicx.nova.syncplay.SyncPlaySheet()
+                            org.phoenicx.nova.syncplay.SyncPlayNotice(
+                                Alignment.BottomCenter,
+                                Modifier.padding(bottom = if (Lay.phone) 96.dp else 40.dp),
+                            )
+                            val pending = org.phoenicx.nova.syncplay.SyncPlay.pendingStart.value
+                            LaunchedEffect(pending) {
+                                if (pending != null) {
+                                    org.phoenicx.nova.syncplay.SyncPlay.pendingStart.value = null
+                                    PlayerActivity.start(null, pending.first, pending.second, sync = true)
+                                }
+                            }
+                            // Messages from the server owner (checked every minute while PHOENIXA is open)
+                            org.phoenicx.nova.tv.ServerMessageBanner()
+                            ToastHost()
+                        }
+                    }
+                }
+            }
+            val scope = rememberCoroutineScope()
+            LaunchedEffect(Unit) { org.phoenicx.nova.tv.ServerMessages.watch(scope) }
+        }
+    }
+}
+
+@Composable
+fun NovaRoot() {
+    val app = NovaApp.instance
+    val prefs = app.prefs
+    val nav = remember {
+        val profiles = prefs.profiles
+        val start = when {
+            // More than one person on this PC: ask who's watching
+            profiles.size > 1 -> Screen.Profiles
+            app.api.isLoggedIn -> Screen.Home
+            profiles.size == 1 -> { prefs.switchTo(profiles[0]); Screen.Home }
+            else -> Screen.Login
+        }
+        Navigator(start)
+    }
+    var homeState by remember { mutableStateOf(HomeState()) }
+
+    // Everything that belongs to the signed-in person starts fresh
+    fun freshSession() {
+        // A different person now: leave any watch party the previous one was in
+        if (org.phoenicx.nova.syncplay.SyncPlay.inGroup) org.phoenicx.nova.syncplay.SyncPlay.leave()
+        homeState = HomeState()
+        nav.libraries.value = emptyList()
+        nav.torvia.value = null
+        nav.libraryPos.clear()
+    }
+
+    BackHandler(enabled = nav.stack.size > 1) { nav.back() }
+
+    // Opened from a notification: show that title (or the Downloads page)
+    val toOpen = MainScreen.pendingOpen.value
+    LaunchedEffect(toOpen, nav.current) {
+        val id = toOpen ?: return@LaunchedEffect
+        if (nav.current == Screen.Login || nav.current == Screen.Profiles) return@LaunchedEffect
+        MainScreen.pendingOpen.value = null
+        nav.push(if (id == MainScreen.DOWNLOADS) Screen.Downloads else Screen.Detail(id))
+    }
+
+    // Search & Add (Torvia) status as soon as someone is signed in, whatever page opens first
+    val onAppPage = nav.current != Screen.Login && nav.current != Screen.Profiles
+    LaunchedEffect(prefs.activeKey, onAppPage) {
+        if (onAppPage && app.api.isLoggedIn && nav.torvia.value == null) nav.refreshTorvia()
+    }
+
+    // Ctrl+F (or the Search key): go to the Search page
+    val voiceAsk = org.phoenicx.nova.search.VoiceSearch.pending.value
+    LaunchedEffect(voiceAsk, nav.current) {
+        val ask = voiceAsk ?: return@LaunchedEffect
+        if (nav.current == Screen.Login || nav.current == Screen.Profiles) return@LaunchedEffect
+        ask.query?.let { nav.searchQuery = it }
+        if (nav.current != Screen.Search) nav.push(Screen.Search)
+    }
+
+    // Narrow window (phone layout): a bottom bar (Home · Library · Search · Add · Profile) on the main pages
+    val showBottom = Lay.phone && nav.current != Screen.Login && nav.current != Screen.Profiles
+    // The shared glass pane that glides between highlighted cards (mouse pointer or keyboard)
+    val glass = remember { org.phoenicx.nova.ui.components.GlassState() }
+    // Opening another page: the glass must not stay on the picked card while the old page fades away
+    remember(nav.current) { glass.leavePage(); 0 }
+    CompositionLocalProvider(
+        org.phoenicx.nova.ui.components.LocalGlass provides (if (app.isTv || app.isDesktop) glass else null)
+    ) {
+    // Every list and grid scrolls calmly: only when the next tile would be off-screen, and just enough.
+    org.phoenicx.nova.ui.components.EdgeScroll(48.dp, 48.dp) {
+    // Narrow window: the menu bar floats over the page as frosted glass (the page shows through, blurred)
+    val haze = remember { dev.chrisbanes.haze.HazeState() }
+    Box(Modifier.fillMaxSize()) {
+    androidx.compose.animation.SharedTransitionLayout(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(org.phoenicx.nova.ui.components.LocalSharedScope provides this) {
+    AnimatedContent(
+        targetState = nav.current,
+        transitionSpec = {
+            // Phone layout: a little longer, so a clicked poster can grow smoothly into its page
+            if (Lay.phone) fadeIn(tween(320)) togetherWith fadeOut(tween(260))
+            else fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+        },
+        label = "screens",
+        modifier = Modifier.fillMaxSize().then(if (showBottom) Modifier.hazeSource(haze) else Modifier),
+    ) { screen ->
+        CompositionLocalProvider(org.phoenicx.nova.ui.components.LocalAnimScope provides this) {
+        when (screen) {
+            Screen.Login -> LoginScreen(
+                onLoggedIn = { freshSession(); nav.reset(Screen.Home) },
+                // Adding a profile: Back returns to "Who's watching?" (and keeps the previous sign-in)
+                onCancel = if (prefs.profiles.isNotEmpty()) ({
+                    prefs.profiles.firstOrNull { it.key == prefs.activeKey }?.let { prefs.switchTo(it) }
+                        ?: prefs.profiles.firstOrNull()?.let { prefs.switchTo(it) }
+                    nav.reset(Screen.Profiles)
+                }) else null,
+            )
+            Screen.Profiles -> org.phoenicx.nova.ui.screens.ProfilesScreen(
+                onChoose = { p ->
+                    val same = p.key == prefs.activeKey && app.api.isLoggedIn
+                    prefs.switchTo(p)
+                    if (!same) freshSession()
+                    if (same && nav.stack.size > 1) nav.back() else nav.reset(Screen.Home)
+                },
+                onAdd = { prefs.prepareNewSignIn(); nav.reset(Screen.Login) },
+                onBack = if (nav.stack.size > 1) ({ if (app.api.isLoggedIn) nav.back() }) else null,
+            )
+            Screen.Home -> HomeScreen(nav, homeState)
+            is Screen.Lib -> LibraryScreen(nav, screen.library)
+            Screen.Search -> SearchScreen(nav)
+            Screen.Favorites -> FavoritesScreen(nav)
+            Screen.Libraries -> org.phoenicx.nova.ui.screens.LibrariesScreen(nav)
+            Screen.Settings -> SettingsScreen(nav, onSignOut = {
+                val tok = prefs.token
+                val me = prefs.profiles.firstOrNull { it.key == prefs.activeKey }
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { app.api.logout(tok) }
+                if (me != null) prefs.removeProfile(me) else prefs.signOut()
+                freshSession()
+                nav.reset(if (prefs.profiles.isNotEmpty()) Screen.Profiles else Screen.Login)
+            })
+            is Screen.Detail -> DetailScreen(nav, screen.itemId)
+            Screen.Downloads -> org.phoenicx.nova.ui.screens.DownloadsScreen(nav)
+            Screen.Dashboard -> org.phoenicx.nova.ui.screens.DashboardScreen(nav)
+            is Screen.Person -> PersonScreen(nav, screen.id, screen.name)
+            Screen.Torvia -> org.phoenicx.nova.ui.screens.TorviaScreen(nav)
+            is Screen.TorviaTitle -> org.phoenicx.nova.ui.screens.TorviaTitleScreen(nav, screen.type, screen.tmdbId, screen.name)
+        }
+        }
+    }
+    }
+    }
+    if (showBottom) org.phoenicx.nova.ui.components.BottomNav(nav, haze, Modifier.align(Alignment.BottomCenter))
+    if (app.isTv || app.isDesktop) GlassLayer(glass)
+    }
+    }
+    }
+}

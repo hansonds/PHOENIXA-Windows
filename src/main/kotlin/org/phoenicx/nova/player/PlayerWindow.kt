@@ -1,0 +1,238 @@
+package org.phoenicx.nova.player
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.ComposeDialog
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import org.phoenicx.nova.NovaApp
+import org.phoenicx.nova.data.PlaySelection
+import org.phoenicx.nova.platform.AppLifecycle
+import org.phoenicx.nova.platform.Context
+import org.phoenicx.nova.platform.KeepAwake
+import org.phoenicx.nova.ui.theme.LocalWindowSizePx
+import org.phoenicx.nova.ui.theme.NovaTheme
+import java.awt.Canvas
+import java.awt.Color
+import java.awt.Dialog
+import java.awt.Rectangle
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
+import javax.swing.JFrame
+import javax.swing.SwingUtilities
+
+/**
+ * Starting the player, the way the Android app started its player screen. Every caller (Play buttons,
+ * Continue watching, SyncPlay, downloads) uses these, so they work the same as on Android.
+ */
+object PlayerActivity {
+    /** Play a download (startTicks -1 = where you left it) */
+    @Suppress("UNUSED_PARAMETER")
+    fun startLocal(context: Context?, itemId: String, startTicks: Long = -1L) =
+        PlayerHost.open(PlayerHost.Request(itemId, startTicks, null, sync = false, local = true))
+
+    @Suppress("UNUSED_PARAMETER")
+    fun start(context: Context?, itemId: String, startTicks: Long, sel: PlaySelection? = null, sync: Boolean = false) =
+        PlayerHost.open(PlayerHost.Request(itemId, startTicks, sel, sync, local = false))
+}
+
+/**
+ * The player's windows. The video is drawn by libVLC straight onto the graphics card in a black
+ * full-screen window (so HDR and 4K play smoothly); PHOENIXA's controls float above it in a
+ * see-through window that moves and resizes with it.
+ */
+object PlayerHost {
+    data class Request(val itemId: String, val startTicks: Long, val sel: PlaySelection?, val sync: Boolean, val local: Boolean)
+
+    /** The main window (the player opens on the same screen, and it comes back to the front afterwards) */
+    var mainWindow: java.awt.Window? = null
+
+    /** Whether a player is open right now */
+    var isOpen by mutableStateOf(false)
+        private set
+
+    private var frame: JFrame? = null
+    private var overlay: ComposeDialog? = null
+    private var controller: PlayerController? = null
+    private var fullscreen = true
+    private var windowedBounds: Rectangle? = null
+    private var mediaPlayer: uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer? = null
+
+    /** Window size in pixels, for the controls' layout */
+    private var overlaySize by mutableStateOf(IntSize.Zero)
+
+    fun open(r: Request) {
+        if (!SwingUtilities.isEventDispatchThread()) { SwingUtilities.invokeLater { open(r) }; return }
+        val existing = controller
+        if (existing != null && frame != null) {
+            // Already playing: play the new title in the same player
+            frame?.toFront(); overlay?.toFront()
+            startIn(existing, r)
+            return
+        }
+        create(r)
+    }
+
+    private fun screenBounds(): Rectangle {
+        val gc = mainWindow?.graphicsConfiguration
+            ?: java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice.defaultConfiguration
+        return gc.bounds
+    }
+
+    private fun create(r: Request) {
+        val c = PlayerController()
+        controller = c
+        fullscreen = true
+
+        val canvas = Canvas().apply { background = Color.BLACK }
+        val f = JFrame("PHOENIXA").apply {
+            isUndecorated = true
+            background = Color.BLACK
+            contentPane.background = Color.BLACK
+            defaultCloseOperation = JFrame.DO_NOTHING_ON_CLOSE
+            runCatching { iconImage = javax.imageio.ImageIO.read(PlayerHost::class.java.getResourceAsStream("/icons/app.png")) }
+            contentPane.add(canvas)
+            bounds = screenBounds()
+        }
+        frame = f
+        f.isVisible = true
+
+        // libVLC draws into the black window
+        val factory = Vlc.factory()
+        if (factory != null) {
+            val mp = factory.mediaPlayers().newEmbeddedMediaPlayer()
+            mp.videoSurface().set(factory.videoSurfaces().newVideoSurface(canvas))
+            mp.input().enableMouseInputHandling(false)
+            mp.input().enableKeyInputHandling(false)
+            mediaPlayer = mp
+            c.attach(mp)
+        }
+
+        // The controls: a see-through window on top of the video
+        val d = ComposeDialog(f, Dialog.ModalityType.MODELESS).apply {
+            isUndecorated = true
+            isTransparent = true
+            title = "PHOENIXA"
+            defaultCloseOperation = javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE
+        }
+        d.setContent {
+            CompositionLocalProvider(LocalWindowSizePx provides overlaySize) {
+                NovaTheme(transparent = true) {
+                    Box {
+                        PlayerScreen(
+                            c,
+                            onExit = { close() },
+                            onToggleFullscreen = { toggleFullscreen() },
+                            onDragWindow = { dx, dy -> moveBy(dx, dy) },
+                            isFullscreen = { fullscreen },
+                        )
+                        org.phoenicx.nova.syncplay.SyncPlaySheet()
+                        org.phoenicx.nova.syncplay.SyncPlayNotice(Alignment.TopCenter, Modifier.padding(top = 96.dp))
+                        // Messages from the server owner appear over the film without pausing it
+                        org.phoenicx.nova.tv.ServerMessageBanner()
+                        org.phoenicx.nova.platform.ToastHost()
+                    }
+                }
+            }
+        }
+        overlay = d
+        fun follow() {
+            d.bounds = f.bounds
+            overlaySize = IntSize(d.width, d.height)
+            c.screenW = f.width; c.screenH = f.height
+            c.applyFit()
+        }
+        f.addComponentListener(object : ComponentAdapter() {
+            override fun componentResized(e: ComponentEvent) = follow()
+            override fun componentMoved(e: ComponentEvent) = follow()
+        })
+        // Clicking the video window (e.g. from the taskbar) gives the keyboard back to the controls
+        f.addWindowListener(object : WindowAdapter() {
+            override fun windowActivated(e: WindowEvent) { d.toFront(); d.requestFocus() }
+            override fun windowIconified(e: WindowEvent) { d.isVisible = false }
+            override fun windowDeiconified(e: WindowEvent) { d.isVisible = true; d.toFront() }
+        })
+        follow()
+        d.isVisible = true
+        d.toFront()
+        d.requestFocus()
+
+        org.phoenicx.nova.syncplay.SyncPlay.attach(c)
+        c.onSyncStop = { close() }
+        isOpen = true
+        if (factory == null) {
+            // libVLC missing: show the error over the black window
+            c.load(r.itemId, r.startTicks, StreamMode.Direct, r.sel, startPaused = true)
+        } else startIn(c, r)
+    }
+
+    private fun startIn(c: PlayerController, r: Request) {
+        val local = if (r.local) org.phoenicx.nova.download.Downloads.playable(r.itemId) else null
+        if (local != null) {
+            // A download on this PC: plays from its folder, no internet needed
+            c.loadLocal(local, if (r.startTicks >= 0) r.startTicks / 10_000 else local.resumeMs)
+        } else {
+            c.load(r.itemId, r.startTicks.coerceAtLeast(0), StreamMode.Direct, r.sel, startPaused = r.sync)
+        }
+    }
+
+    /** F / F11 / double-click: full screen ↔ a window (which can be dragged by the picture) */
+    fun toggleFullscreen() {
+        val f = frame ?: return
+        if (fullscreen) {
+            val s = screenBounds()
+            val b = windowedBounds ?: Rectangle(s.x + s.width / 8, s.y + s.height / 8, s.width * 3 / 4, s.height * 3 / 4)
+            fullscreen = false
+            f.bounds = b
+        } else {
+            windowedBounds = f.bounds
+            fullscreen = true
+            f.bounds = screenBounds()
+        }
+        overlay?.toFront()
+    }
+
+    private fun moveBy(dx: Int, dy: Int) {
+        if (fullscreen) return
+        val f = frame ?: return
+        f.setLocation(f.x + dx, f.y + dy)
+    }
+
+    /** Keeps Windows awake while a film plays or loads */
+    fun keepAwake(on: Boolean) = KeepAwake.set(on)
+
+    fun close() {
+        if (!SwingUtilities.isEventDispatchThread()) { SwingUtilities.invokeLater { close() }; return }
+        val c = controller ?: return
+        controller = null
+        org.phoenicx.nova.syncplay.SyncPlay.detach(c)
+        c.release()
+        KeepAwake.set(false)
+        val mp = mediaPlayer
+        mediaPlayer = null
+        overlay?.isVisible = false
+        frame?.isVisible = false
+        // Release libVLC's player after the windows are hidden (it may take a moment)
+        Thread { runCatching { mp?.release() } }.start()
+        overlay?.dispose(); overlay = null
+        frame?.dispose(); frame = null
+        isOpen = false
+        mainWindow?.toFront()
+        // Home and the title page refresh (like coming back from Android's player screen)
+        javax.swing.Timer(400) { AppLifecycle.resumed() }.apply { isRepeats = false; start() }
+    }
+
+    /** Asked to close everything (PHOENIXA is quitting) */
+    fun shutdown() {
+        if (controller != null) close()
+        runCatching { NovaApp.instance }
+    }
+}
