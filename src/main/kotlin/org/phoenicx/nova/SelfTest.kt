@@ -214,6 +214,8 @@ object SelfTest {
             val pc = c
             delay(6000)
             ok("player opens", pc != null)
+            val frames = java.awt.Frame.getFrames().filter { it.isVisible }
+            ok("player inside the main window (one taskbar button)", frames.size == 1, "visible frames: ${frames.size}")
             if (pc != null) {
                 ok("video plays", pc.isPlaying && pc.position > 0 && pc.error == null,
                     "pos ${pc.position} ms of ${pc.duration} ms · mode ${pc.mode} · error ${pc.error}")

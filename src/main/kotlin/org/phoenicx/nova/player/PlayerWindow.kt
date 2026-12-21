@@ -104,21 +104,18 @@ object PlayerHost {
         isOpen = true   // first, so the controls are laid out for the big screen from the start
 
         val canvas = Canvas().apply { background = Color.BLACK }
-        // A normal Windows window: title bar with minimise, maximise and close; it opens maximised
-        val f = JFrame("PHOENIXA").apply {
-            background = Color.BLACK
-            contentPane.background = Color.BLACK
-            defaultCloseOperation = JFrame.DO_NOTHING_ON_CLOSE
-            runCatching { iconImage = javax.imageio.ImageIO.read(PlayerHost::class.java.getResourceAsStream("/icons/app.png")) }
-            contentPane.add(canvas)
-            minimumSize = java.awt.Dimension(480, 300)
-            val s = screenBounds()
-            bounds = Rectangle(s.x + s.width / 10, s.y + s.height / 10, s.width * 4 / 5, s.height * 4 / 5)
-            extendedState = java.awt.Frame.MAXIMIZED_BOTH
-        }
+        // The film plays inside PHOENIXA's own window (one window, one taskbar button): the pages are
+        // hidden and the video fills the window under its normal title bar
+        val f = (mainWindow as? JFrame) ?: JFrame("PHOENIXA").also { it.bounds = screenBounds(); it.isVisible = true }
+        hiddenPages = f.contentPane.components.filter { it.isVisible }
+        hiddenPages.forEach { it.isVisible = false }
+        f.layeredPane.add(canvas, javax.swing.JLayeredPane.DRAG_LAYER as Any)
+        canvas.bounds = f.contentPane.bounds
+        f.layeredPane.revalidate()
         videoCanvas = canvas
         frame = f
-        f.isVisible = true
+        if ((f.extendedState and java.awt.Frame.ICONIFIED) != 0) f.extendedState = f.extendedState and java.awt.Frame.ICONIFIED.inv()
+        f.toFront()
 
         // libVLC draws into the black window
         val factory = Vlc.factory()
@@ -172,6 +169,8 @@ object PlayerHost {
         overlay = d
         // The controls cover just the picture (never the window's title bar and its buttons)
         fun follow() {
+            if (frame !== f) return
+            canvas.bounds = f.contentPane.bounds
             if (!canvas.isShowing) return
             val p = canvas.locationOnScreen
             d.bounds = Rectangle(p.x, p.y, canvas.width, canvas.height)
@@ -183,16 +182,22 @@ object PlayerHost {
             override fun componentResized(e: ComponentEvent) = follow()
             override fun componentMoved(e: ComponentEvent) = follow()
         }
-        f.addComponentListener(follower)
-        canvas.addComponentListener(follower)
-        f.addWindowStateListener { follow() }
-        // Clicking the video window (e.g. from the taskbar) gives the keyboard back to the controls
-        f.addWindowListener(object : WindowAdapter() {
-            override fun windowClosing(e: WindowEvent) = close()
+        val stateL = java.awt.event.WindowStateListener { follow() }
+        // Clicking the window (e.g. from the taskbar) gives the keyboard back to the controls
+        val winL = object : WindowAdapter() {
             override fun windowActivated(e: WindowEvent) { d.toFront(); d.requestFocus() }
             override fun windowIconified(e: WindowEvent) { d.isVisible = false }
-            override fun windowDeiconified(e: WindowEvent) { d.isVisible = true; d.toFront() }
-        })
+            override fun windowDeiconified(e: WindowEvent) { d.isVisible = true; d.toFront(); follow() }
+        }
+        f.addComponentListener(follower)
+        canvas.addComponentListener(follower)
+        f.addWindowStateListener(stateL)
+        f.addWindowListener(winL)
+        detach = {
+            f.removeComponentListener(follower)
+            f.removeWindowStateListener(stateL)
+            f.removeWindowListener(winL)
+        }
         follow()
         d.isVisible = true
         d.toFront()
@@ -218,6 +223,8 @@ object PlayerHost {
     }
 
     private var videoCanvas: Canvas? = null
+    private var hiddenPages: List<java.awt.Component> = emptyList()
+    private var detach: (() -> Unit)? = null
     private var savedStyle = 0
     private var wasMaximized = true
 
@@ -298,12 +305,25 @@ object PlayerHost {
         KeepAwake.set(false)
         val mp = mediaPlayer
         mediaPlayer = null
+        if (fullscreen) toggleFullscreen()
         overlay?.isVisible = false
-        frame?.isVisible = false
-        // Release libVLC's player after the windows are hidden (it may take a moment)
-        Thread { runCatching { mp?.release() } }.start()
+        detach?.invoke(); detach = null
+        val f = frame
+        val cv = videoCanvas
+        // Release libVLC's player first, then take the video away and show the pages again
+        Thread {
+            runCatching { mp?.stop() }
+            runCatching { mp?.release() }
+            SwingUtilities.invokeLater {
+                if (f != null && cv != null) { f.layeredPane.remove(cv); f.layeredPane.revalidate() }
+                hiddenPages.forEach { it.isVisible = true }
+                hiddenPages = emptyList()
+                f?.validate(); f?.repaint()
+                if (f != null && f !== mainWindow) f.dispose()
+            }
+        }.start()
         overlay?.dispose(); overlay = null
-        frame?.dispose(); frame = null
+        frame = null
         videoCanvas = null
         fullscreen = false
         isOpen = false
