@@ -11,6 +11,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeDialog
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.isAltPressed
 import org.phoenicx.nova.NovaApp
 import org.phoenicx.nova.data.PlaySelection
 import org.phoenicx.nova.platform.AppLifecycle
@@ -64,7 +67,9 @@ object PlayerHost {
     private var controller: PlayerController? = null
     /** For the developer self-test only */
     val controllerForTest: PlayerController? get() = controller
-    private var fullscreen = true
+    /** Full screen or a window (a state, so the controls' button follows F11 too) */
+    var fullscreen by mutableStateOf(true)
+        private set
     private var windowedBounds: Rectangle? = null
     private var mediaPlayer: uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer? = null
 
@@ -125,7 +130,18 @@ object PlayerHost {
             title = "PHOENIXA"
             defaultCloseOperation = javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE
         }
-        d.setContent {
+        d.setContent(
+            onPreviewKeyEvent = { e ->
+                // Esc / Backspace / Alt+←: Back (closes a panel or the Watch together menu, hides the controls, then leaves)
+                val back = e.key == androidx.compose.ui.input.key.Key.Escape || e.key == androidx.compose.ui.input.key.Key.Backspace ||
+                    (e.key == androidx.compose.ui.input.key.Key.DirectionLeft && e.isAltPressed)
+                if (back && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
+                    org.phoenicx.nova.platform.BackDispatcher.dispatch(); true
+                } else if (e.key == androidx.compose.ui.input.key.Key.F11 && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
+                    toggleFullscreen(); true
+                } else back
+            },
+        ) {
             CompositionLocalProvider(LocalWindowSizePx provides overlaySize) {
                 NovaTheme(transparent = true) {
                     Box {

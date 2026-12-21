@@ -143,7 +143,7 @@ fun PlayerScreen(
     var panel by remember { mutableStateOf(Panel.None) }
     var lastInput by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var seekFlash by remember { mutableIntStateOf(0) }
-    var fullscreen by remember { mutableStateOf(isFullscreen()) }
+    val fullscreen = isFullscreen()
     val rootRequester = remember { FocusRequester() }
     val playRequester = remember { FocusRequester() }
     val seekRequester = remember { FocusRequester() }
@@ -207,7 +207,7 @@ fun PlayerScreen(
     }
 
     fun wake() { lastInput = System.currentTimeMillis(); if (saverOn) saverOn = false }
-    fun fullscreenToggle() { onToggleFullscreen(); fullscreen = isFullscreen() }
+    fun fullscreenToggle() = onToggleFullscreen()
 
     Box(
         Modifier
@@ -233,6 +233,7 @@ fun PlayerScreen(
                 }
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 if (e.key == repeatKey) repeatCount++ else { repeatKey = e.key; repeatCount = 0 }
+
                 if (c.error != null) return@onPreviewKeyEvent false
                 // A side panel is open: its list gets the arrows and Enter
                 if (panel != Panel.None || sheetOpen) return@onPreviewKeyEvent false
@@ -244,7 +245,7 @@ fun PlayerScreen(
                     Key.DirectionUp -> { c.changeVolume(c.volume + 5); levels.show("volume", c.volume / 100f); true }
                     Key.DirectionDown -> { c.changeVolume(c.volume - 5); levels.show("volume", c.volume / 100f); true }
                     Key.M -> { c.toggleMute(); levels.show("volume", if (c.muted) 0f else c.volume / 100f); true }
-                    Key.F, Key.F11 -> { fullscreenToggle(); true }
+                    Key.F -> { fullscreenToggle(); true }
                     Key.N, Key.MediaNext -> { if (repeatCount == 0) c.playNext(); true }
                     Key.S, Key.C -> { panel = Panel.Subtitles; true }
                     Key.A -> { panel = Panel.Audio; true }
