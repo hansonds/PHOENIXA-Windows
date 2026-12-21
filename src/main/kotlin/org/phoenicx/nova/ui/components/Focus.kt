@@ -15,6 +15,14 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.hoverable
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -273,4 +281,84 @@ fun GridFocusEffect(gf: GridFocus, ready: Boolean, scrollTo: suspend (Int) -> Un
  */
 object InputMode {
     var keyboard by mutableStateOf(false)
+}
+
+/**
+ * Windows: a sideways row that follows the mouse. Near the right or left edge it glides on by itself
+ * (faster the closer to the edge), and round ◀ ▶ buttons appear at its ends on hover. Shift + wheel
+ * scrolls it too.
+ */
+@Composable
+fun DesktopRow(state: androidx.compose.foundation.lazy.LazyListState, content: @Composable () -> Unit) {
+    if (!org.phoenicx.nova.NovaApp.instance.isDesktop) { content(); return }
+    var hover by remember { mutableStateOf(false) }
+    var zone by remember { mutableStateOf(0f) }   // -1..1: how far into the left / right edge zone
+    var width by remember { mutableStateOf(1) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    val edge = with(d) { 110.dp.toPx() }
+    // Edge gliding: a smooth, frame-by-frame scroll while the pointer rests near an edge
+    LaunchedEffect(zone != 0f) {
+        if (zone == 0f) return@LaunchedEffect
+        var last = 0L
+        var speed = 0f
+        while (zone != 0f) {
+            androidx.compose.runtime.withFrameNanos { t ->
+                val dt = if (last == 0L) 0f else (t - last) / 1_000_000_000f
+                last = t
+                // ease the speed in, up to ~1200 px/s at the very edge
+                val target = zone * 1200f
+                speed += (target - speed) * (dt * 6f).coerceAtMost(1f)
+                if (dt > 0f) state.dispatchRawDelta(speed * dt)
+            }
+        }
+    }
+    Box(
+        Modifier
+            .onGloballyPositioned { width = it.size.width }
+            .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Enter) { hover = true }
+            .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Exit) { hover = false; zone = 0f }
+            .onPointerEvent(androidx.compose.ui.input.pointer.PointerEventType.Move) { e ->
+                val x = e.changes.firstOrNull()?.position?.x ?: return@onPointerEvent
+                zone = when {
+                    x > width - edge && state.canScrollForward -> ((x - (width - edge)) / edge).coerceIn(0.15f, 1f)
+                    x < edge && state.canScrollBackward -> -((edge - x) / edge).coerceIn(0.15f, 1f)
+                    else -> 0f
+                }
+            }
+    ) {
+        content()
+        @Composable
+        fun Arrow(right: Boolean, show: Boolean) {
+            val a by animateFloatAsState(if (show) 1f else 0f, tween(180), label = "arrow")
+            if (a <= 0.01f) return
+            Box(
+                Modifier.align(if (right) androidx.compose.ui.Alignment.CenterEnd else androidx.compose.ui.Alignment.CenterStart)
+                    .padding(horizontal = 10.dp)
+                    .graphicsLayer { alpha = a }
+                    .size(46.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Nova.BgDeep.copy(alpha = 0.78f))
+                    .border(1.dp, Color.White.copy(alpha = 0.22f), androidx.compose.foundation.shape.CircleShape)
+                    .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand)
+                    .clickable {
+                        scope.launch {
+                            state.animateScrollBy(
+                                (if (right) 1 else -1) * width * 0.75f,
+                                androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 120f),
+                            )
+                        }
+                    },
+                contentAlignment = androidx.compose.ui.Alignment.Center,
+            ) {
+                androidx.compose.material3.Icon(
+                    if (right) androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight
+                    else androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    null, tint = Color.White, modifier = Modifier.size(30.dp),
+                )
+            }
+        }
+        Arrow(false, hover && state.canScrollBackward)
+        Arrow(true, hover && state.canScrollForward)
+    }
 }

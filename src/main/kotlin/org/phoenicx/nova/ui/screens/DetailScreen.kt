@@ -347,8 +347,10 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                         Column(Modifier.padding(top = 8.dp)) {
                             SectionTitle("In this collection · ${children.size}", Modifier.padding(start = Lay.side))
                             EdgeScroll(Lay.side, Lay.side) {
+                                val rowState1 = rememberLazyListState(if (back?.first == "children") (back.second - 1).coerceAtLeast(0) else 0)
+                                org.phoenicx.nova.ui.components.DesktopRow(rowState1) {
                                 LazyRow(
-                                    state = rememberLazyListState(if (back?.first == "children") (back.second - 1).coerceAtLeast(0) else 0),
+                                    state = rowState1,
                                     contentPadding = PaddingValues(horizontal = Lay.side, vertical = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                                 ) {
@@ -357,6 +359,7 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                                         PosterCard(c, onClick = { rememberSpot("children", i); nav.push(Screen.Detail(c.id)) }, width = UiScale.posterWidth, showTitle = true,
                                             focusRequester = backReqFor("children", i))
                                     }
+                                }
                                 }
                             }
                         }
@@ -367,7 +370,10 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                     item("seasons") {
                         Column {
                             SectionTitle("Episodes", Modifier.padding(start = Lay.side, top = 8.dp))
+                            val rowState2 = androidx.compose.foundation.lazy.rememberLazyListState()
+                            org.phoenicx.nova.ui.components.DesktopRow(rowState2) {
                             LazyRow(
+                                state = rowState2,
                                 contentPadding = PaddingValues(horizontal = Lay.side, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
@@ -375,8 +381,12 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                                     SeasonTab(s.name, s.id == selectedSeason?.id) { selectedSeason = s }
                                 }
                             }
+                            }
                             EdgeScroll(Lay.side, Lay.side) {
+                                val rowState3 = androidx.compose.foundation.lazy.rememberLazyListState()
+                                org.phoenicx.nova.ui.components.DesktopRow(rowState3) {
                                 LazyRow(
+                                    state = rowState3,
                                     contentPadding = PaddingValues(horizontal = Lay.side, vertical = 14.dp),
                                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                                 ) {
@@ -397,6 +407,7 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                                         }
                                     }
                                 }
+                                }
                             }
                         }
                     }
@@ -408,8 +419,10 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                         Column(Modifier.padding(top = 12.dp)) {
                             SectionTitle("Extras · ${extras.size}", Modifier.padding(start = Lay.side))
                             EdgeScroll(Lay.side, Lay.side) {
+                                val rowState4 = rememberLazyListState(if (back?.first == "extras") (back.second - 1).coerceAtLeast(0) else 0)
+                                org.phoenicx.nova.ui.components.DesktopRow(rowState4) {
                                 LazyRow(
-                                    state = rememberLazyListState(if (back?.first == "extras") (back.second - 1).coerceAtLeast(0) else 0),
+                                    state = rowState4,
                                     contentPadding = PaddingValues(horizontal = Lay.side, vertical = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                                 ) {
@@ -432,6 +445,7 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                                         }
                                     }
                                 }
+                                }
                             }
                         }
                     }
@@ -444,8 +458,10 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                             SectionTitle("Cast & Crew", Modifier.padding(start = Lay.side))
                             EdgeScroll(Lay.side, Lay.side) {
                                 val people = cast.take(30)
+                                val rowState5 = rememberLazyListState(if (back?.first == "cast") (back.second - 1).coerceAtLeast(0) else 0)
+                                org.phoenicx.nova.ui.components.DesktopRow(rowState5) {
                                 LazyRow(
-                                    state = rememberLazyListState(if (back?.first == "cast") (back.second - 1).coerceAtLeast(0) else 0),
+                                    state = rowState5,
                                     contentPadding = PaddingValues(horizontal = Lay.side, vertical = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 ) {
@@ -453,6 +469,7 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                                         val p = people[i]
                                         PersonCard(p, backReqFor("cast", i)) { rememberSpot("cast", i); nav.push(Screen.Person(p.id, p.name)) }
                                     }
+                                }
                                 }
                             }
                         }
@@ -464,8 +481,10 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                         Column(Modifier.padding(top = 12.dp)) {
                             SectionTitle("More Like This", Modifier.padding(start = Lay.side))
                             EdgeScroll(Lay.side, Lay.side) {
+                                val rowState6 = rememberLazyListState(if (back?.first == "similar") (back.second - 1).coerceAtLeast(0) else 0)
+                                org.phoenicx.nova.ui.components.DesktopRow(rowState6) {
                                 LazyRow(
-                                    state = rememberLazyListState(if (back?.first == "similar") (back.second - 1).coerceAtLeast(0) else 0),
+                                    state = rowState6,
                                     contentPadding = PaddingValues(horizontal = Lay.side, vertical = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                                 ) {
@@ -474,6 +493,7 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                                         PosterCard(s, onClick = { rememberSpot("similar", i); nav.push(Screen.Detail(s.id)) }, width = UiScale.posterWidth, showTitle = true,
                                             focusRequester = backReqFor("similar", i))
                                     }
+                                }
                                 }
                             }
                         }

@@ -376,7 +376,7 @@ private fun DownloadsCard(sub: String, size: String, onClick: () -> Unit) {
 
 /** Quick Connect: type the 6-character code another device shows, pick who it signs in as */
 @Composable
-private fun QuickConnectDialog(onDismiss: () -> Unit) {
+internal fun QuickConnectDialog(onDismiss: () -> Unit) {
     val app = NovaApp.instance
     val admin = remember { org.phoenicx.nova.data.AdminApi(app.api) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()

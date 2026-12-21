@@ -36,6 +36,11 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Text
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -278,13 +283,22 @@ fun HomeScreen(nav: Navigator, state: HomeState) {
                 .graphicsLayer {
                 val list = state.listState
                 translationY = if (list.firstVisibleItemIndex == 0) -list.firstVisibleItemScrollOffset.toFloat() else -size.height
-            } else Modifier,
+            }
+                // The slightly enlarged picture must not peek out above the top bar once scrolled away
+                .clipToBounds() else Modifier,
         )
 
         Column(Modifier.fillMaxSize()) {
             // Top bar stays put, always reachable with UP
+            // Windows: once the page is scrolled, the top bar sits on a clean, solid strip
+            val scrolled = NovaApp.instance.isDesktop && !Lay.phone &&
+                (state.listState.firstVisibleItemIndex > 0 || state.listState.firstVisibleItemScrollOffset > 8)
+            val barBg by androidx.compose.animation.animateColorAsState(
+                if (scrolled) Nova.Bg else Color.Transparent, tween(220), label = "barBg",
+            )
             Box(
                 Modifier
+                    .background(barBg)
                     .onSizeChanged { navHeightPx = it.height }
                     .onFocusChanged { if (it.hasFocus) { heroArea = true; state.heroMode = true } }
             ) {
@@ -373,13 +387,26 @@ fun HomeScreen(nav: Navigator, state: HomeState) {
                                             scope.launch { runCatching { api.setFavorite(heroItem.id, fav) } }
                                         }
                                     }
+                                    // Windows: ◀ ▶ buttons and clickable dots to change the featured title yourself
+                                    val desk = NovaApp.instance.isDesktop && featured.size > 1
+                                    val prev: () -> Unit = { state.heroIndex = (state.heroIndex - 1 + featured.size) % featured.size; interactions++ }
+                                    val next: () -> Unit = { state.heroIndex = (state.heroIndex + 1) % featured.size; interactions++ }
+                                    val pick: (Int) -> Unit = { i -> state.heroIndex = i; interactions++ }
                                     if (!Lay.phone) {
                                         Spacer(Modifier.weight(1f))
-                                        SlideIndicator(featured.size, state.heroIndex, slideProgress.value)
+                                        if (desk) HeroArrow(false, prev)
+                                        SlideIndicator(featured.size, state.heroIndex, slideProgress.value, if (desk) pick else null)
+                                        if (desk) HeroArrow(true, next)
                                     }
                                 }
                                 if (Lay.phone) {
-                                    SlideIndicator(featured.size, state.heroIndex, slideProgress.value)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        val desk = NovaApp.instance.isDesktop && featured.size > 1
+                                        if (desk) HeroArrow(false) { state.heroIndex = (state.heroIndex - 1 + featured.size) % featured.size; interactions++ }
+                                        SlideIndicator(featured.size, state.heroIndex, slideProgress.value,
+                                            if (desk) ({ i -> state.heroIndex = i; interactions++ }) else null)
+                                        if (desk) HeroArrow(true) { state.heroIndex = (state.heroIndex + 1) % featured.size; interactions++ }
+                                    }
                                     Spacer(Modifier.height(8.dp))
                                 }
                             }
@@ -450,8 +477,10 @@ private fun ContentRow(
     ) {
         SectionTitle(row.title, Modifier.padding(start = Lay.side))
         EdgeScroll(Lay.side, Lay.side) {
+            val rowState1 = state.rowState(row.key)
+            org.phoenicx.nova.ui.components.DesktopRow(rowState1) {
             LazyRow(
-                state = state.rowState(row.key),
+                state = rowState1,
                 contentPadding = PaddingValues(horizontal = Lay.side, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(if (row.landscape) 18.dp else 16.dp),
             ) {
@@ -468,6 +497,7 @@ private fun ContentRow(
                         PosterCard(item, onClick = { onClick(item) }, width = UiScale.posterWidth, showTitle = true, focusRequester = req, onFocused = onFocused)
                     }
                 }
+            }
             }
         }
     }
@@ -555,10 +585,18 @@ fun TitleOrLogo(item: Item, maxLogoH: Dp, maxLogoW: Dp, big: Boolean) {
 }
 
 @Composable
-private fun SlideIndicator(count: Int, index: Int, progress: Float) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SlideIndicator(count: Int, index: Int, progress: Float, onPick: ((Int) -> Unit)? = null) {
+    Row(horizontalArrangement = Arrangement.spacedBy(if (onPick != null) 2.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
         repeat(count.coerceAtMost(12)) { i ->
             val active = i == index
+            Box(
+                // Windows: a bigger invisible area around each dot, so it's easy to click
+                if (onPick != null) Modifier
+                    .pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand)
+                    .clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) { onPick(i) }
+                    .padding(horizontal = 2.dp, vertical = 10.dp)
+                else Modifier
+            ) {
             Box(
                 Modifier
                     .size(width = if (active) 42.dp else 10.dp, height = 4.dp)
@@ -574,6 +612,29 @@ private fun SlideIndicator(count: Int, index: Int, progress: Float) {
                     )
                 }
             }
+            }
+        }
+    }
+}
+
+
+/** Windows: ◀ / ▶ beside the banner's dots, to go to the previous or next featured title */
+@Composable
+private fun HeroArrow(right: Boolean, onClick: () -> Unit) {
+    org.phoenicx.nova.ui.components.FocusSurface(
+        onClick = onClick, shape = androidx.compose.foundation.shape.CircleShape, focusedScale = 1.1f,
+        borderWidth = 0.dp, glow = false, modifier = Modifier.padding(horizontal = 8.dp),
+    ) { focused ->
+        Box(
+            Modifier.size(40.dp)
+                .background(if (focused) Nova.Focus else Color.Black.copy(alpha = 0.40f), androidx.compose.foundation.shape.CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.22f), androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            androidx.compose.material3.Icon(
+                if (right) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                if (right) "Next" else "Previous", tint = if (focused) Nova.OnFocus else Color.White, modifier = Modifier.size(26.dp),
+            )
         }
     }
 }

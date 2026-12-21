@@ -105,6 +105,18 @@ class JellyfinApi(private val prefs: Prefs) {
         (if (once) onceHttp else slowHttp).newCall(req).execute().use { resp -> resp.code to (resp.body?.string() ?: "") }
     }
 
+    /** Like [raw], with a JSON list as the body (plugin repositories) */
+    suspend fun rawArray(method: String, path: String, body: JSONArray): Pair<Int, String> = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url(server + path)
+            .header("Authorization", authHeader())
+            .header("X-Emby-Authorization", authHeader())
+            .header("Accept", "application/json")
+            .method(method, body.toString().toRequestBody(json))
+            .build()
+        onceHttp.newCall(req).execute().use { resp -> resp.code to (resp.body?.string() ?: "") }
+    }
+
     /**
      * For calls that must reach the server exactly once (Torvia "Add"): long waits allowed,
      * and OkHttp never sends the request a second time by itself.
