@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.phoenicx.nova.platform.LifecycleResumeEffect
 import coil3.compose.AsyncImage
+import coil3.request.crossfade
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -522,7 +523,7 @@ fun TitleOrLogo(item: Item, maxLogoH: Dp, maxLogoW: Dp, big: Boolean) {
         // so the title never spills over the text around it. A soft shadow keeps light logos readable.
         Box(Modifier.width(maxLogoW).height(maxLogoH), contentAlignment = Alignment.BottomStart) {
         AsyncImage(
-            model = coil.request.ImageRequest.Builder(org.phoenicx.nova.platform.LocalContext.current)
+            model = coil3.request.ImageRequest.Builder(coil3.compose.LocalPlatformContext.current)
                 .data(logo).crossfade(350).build(),
             contentDescription = item.name,
             contentScale = ContentScale.Fit,

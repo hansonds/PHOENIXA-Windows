@@ -2,6 +2,7 @@ package org.phoenicx.nova.search
 
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.launch
+import androidx.compose.material.icons.outlined.Mic
 
 /**
  * Search shortcuts on Windows.

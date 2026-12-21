@@ -154,9 +154,9 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
                 if (b != buffering) { buffering = b; onBufferingChanged() }
             }
             override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) = ui { if (newLength > 0) duration = newLength }
-            override fun elementaryStreamAdded(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.player.base.TrackType, id: Int) = ui { onTracksChanged() }
-            override fun elementaryStreamDeleted(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.player.base.TrackType, id: Int) = ui { tracksVersion++ }
-            override fun elementaryStreamSelected(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.player.base.TrackType, id: Int) = ui { tracksVersion++ }
+            override fun elementaryStreamAdded(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.media.TrackType, id: Int) = ui { onTracksChanged() }
+            override fun elementaryStreamDeleted(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.media.TrackType, id: Int) = ui { tracksVersion++ }
+            override fun elementaryStreamSelected(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.media.TrackType, id: Int) = ui { tracksVersion++ }
         })
     }
 
