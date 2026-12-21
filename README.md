@@ -57,7 +57,7 @@ Everything the Android app has, the Windows way:
 - **libVLC** (the engine of VLC) plays your files **exactly as they are (direct play)**: H.264, HEVC 10-bit, AV1, VP9, HDR10 / HDR10+ / HLG / Dolby Vision, **DTS / DTS-HD, TrueHD, E-AC3**, PGS and ASS subtitles, using your graphics card to decode.
 - Audio and subtitle pickers with real language names; your choice is **remembered, also per series**.
 - **Find subtitles online** (OpenSubtitles plugin on the server), speed 0.5×–2×, screen size (Fit, Zoom, Stretch), info with synopsis and cast, **auto-play next episode**, progress synced to your server, Watch together.
-- **Mouse:** move to show the controls · click the picture to pause / play · double-click for full screen · scroll for volume · right-click for quick options · hold the button for 2× speed · drag the picture to move the window (when it isn't full screen).
+- **Mouse:** move to show the controls · click the picture to pause / play · double-click for full screen · scroll for volume · right-click for quick options · hold the button for 2× speed. The player is a normal window (minimise, maximise, close, resize) that opens maximised; **F**, **F11** or a double-click makes it full screen.
 - **Keyboard:** Space / K play-pause · ← → 10 s (hold for 30 s steps) · ↑ ↓ volume · M mute · F / F11 full screen · N next episode · S subtitles · A audio · I info · Q quick options · Z screen size · , . speed · Esc back.
 - Paused for a minute: a screensaver of pictures from your library. Windows doesn't go to sleep while a film plays.
 

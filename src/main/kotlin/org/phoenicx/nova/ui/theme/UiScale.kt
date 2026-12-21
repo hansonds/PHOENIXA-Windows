@@ -43,15 +43,17 @@ object Lay {
      * Narrow portrait layout. Phones always use it; tablets use it when held upright and the
      * wide TV-style layout when turned sideways. Updated by MainActivity when the screen rotates.
      */
-    var phone: Boolean by androidx.compose.runtime.mutableStateOf(false)
-        private set
+    private var narrowWindow: Boolean by androidx.compose.runtime.mutableStateOf(false)
+
+    /** Windows: while the player is open, everything uses the big-screen (TV) layout, whatever the main window's size */
+    val phone: Boolean get() = narrowWindow && !org.phoenicx.nova.player.PlayerHost.isOpen
 
     val tablet: Boolean get() = NovaApp.instance.isTablet
 
     /** Windows: the phone layout when the window is narrower than it is tall (like a tablet held upright) */
     fun update(widthPx: Int, heightPx: Int) {
         if (widthPx <= 0 || heightPx <= 0) return
-        phone = widthPx < heightPx * 0.9f
+        narrowWindow = widthPx < heightPx * 0.9f
     }
 
     /** Space to leave at the end of a list: phones keep it clear of the floating glass menu bar */

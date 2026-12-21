@@ -100,18 +100,23 @@ object PlayerHost {
     private fun create(r: Request) {
         val c = PlayerController()
         controller = c
-        fullscreen = true
+        fullscreen = false
+        isOpen = true   // first, so the controls are laid out for the big screen from the start
 
         val canvas = Canvas().apply { background = Color.BLACK }
+        // A normal Windows window: title bar with minimise, maximise and close; it opens maximised
         val f = JFrame("PHOENIXA").apply {
-            isUndecorated = true
             background = Color.BLACK
             contentPane.background = Color.BLACK
             defaultCloseOperation = JFrame.DO_NOTHING_ON_CLOSE
             runCatching { iconImage = javax.imageio.ImageIO.read(PlayerHost::class.java.getResourceAsStream("/icons/app.png")) }
             contentPane.add(canvas)
-            bounds = screenBounds()
+            minimumSize = java.awt.Dimension(480, 300)
+            val s = screenBounds()
+            bounds = Rectangle(s.x + s.width / 10, s.y + s.height / 10, s.width * 4 / 5, s.height * 4 / 5)
+            extendedState = java.awt.Frame.MAXIMIZED_BOTH
         }
+        videoCanvas = canvas
         frame = f
         f.isVisible = true
 
@@ -165,18 +170,25 @@ object PlayerHost {
             }
         }
         overlay = d
+        // The controls cover just the picture (never the window's title bar and its buttons)
         fun follow() {
-            d.bounds = f.bounds
+            if (!canvas.isShowing) return
+            val p = canvas.locationOnScreen
+            d.bounds = Rectangle(p.x, p.y, canvas.width, canvas.height)
             overlaySize = IntSize(d.width, d.height)
-            c.screenW = f.width; c.screenH = f.height
+            c.screenW = canvas.width; c.screenH = canvas.height
             c.applyFit()
         }
-        f.addComponentListener(object : ComponentAdapter() {
+        val follower = object : ComponentAdapter() {
             override fun componentResized(e: ComponentEvent) = follow()
             override fun componentMoved(e: ComponentEvent) = follow()
-        })
+        }
+        f.addComponentListener(follower)
+        canvas.addComponentListener(follower)
+        f.addWindowStateListener { follow() }
         // Clicking the video window (e.g. from the taskbar) gives the keyboard back to the controls
         f.addWindowListener(object : WindowAdapter() {
+            override fun windowClosing(e: WindowEvent) = close()
             override fun windowActivated(e: WindowEvent) { d.toFront(); d.requestFocus() }
             override fun windowIconified(e: WindowEvent) { d.isVisible = false }
             override fun windowDeiconified(e: WindowEvent) { d.isVisible = true; d.toFront() }
@@ -205,24 +217,71 @@ object PlayerHost {
         }
     }
 
-    /** F / F11 / double-click: full screen ↔ a window (which can be dragged by the picture) */
+    private var videoCanvas: Canvas? = null
+    private var savedStyle = 0
+    private var wasMaximized = true
+
+    private interface User32 : com.sun.jna.Library {
+        fun GetWindowLongW(hwnd: com.sun.jna.Pointer, index: Int): Int
+        fun SetWindowLongW(hwnd: com.sun.jna.Pointer, index: Int, value: Int): Int
+        fun SetWindowPos(hwnd: com.sun.jna.Pointer, after: com.sun.jna.Pointer?, x: Int, y: Int, cx: Int, cy: Int, flags: Int): Boolean
+    }
+    private val user32: User32? by lazy {
+        if (!org.phoenicx.nova.platform.Os.isWindows) null else runCatching { com.sun.jna.Native.load("user32", User32::class.java) }.getOrNull()
+    }
+    private const val GWL_STYLE = -16
+    private const val WS_CAPTION = 0x00C00000
+    private const val WS_THICKFRAME = 0x00040000
+    private const val WS_SYSMENU = 0x00080000
+    private const val WS_MINIMIZEBOX = 0x00020000
+    private const val WS_MAXIMIZEBOX = 0x00010000
+    // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED | SWP_NOACTIVATE
+    private const val SWP_REFRAME = 0x0001 or 0x0002 or 0x0004 or 0x0020 or 0x0010
+
+    /** Takes the title bar and borders off the window (full screen), or puts them back */
+    private fun setFrameless(f: JFrame, frameless: Boolean): Boolean {
+        val u = user32 ?: return false
+        val hwnd = runCatching { com.sun.jna.Native.getWindowPointer(f) }.getOrNull() ?: return false
+        return runCatching {
+            if (frameless) {
+                savedStyle = u.GetWindowLongW(hwnd, GWL_STYLE)
+                val bits = WS_CAPTION or WS_THICKFRAME or WS_SYSMENU or WS_MINIMIZEBOX or WS_MAXIMIZEBOX
+                u.SetWindowLongW(hwnd, GWL_STYLE, savedStyle and bits.inv())
+            } else if (savedStyle != 0) {
+                u.SetWindowLongW(hwnd, GWL_STYLE, savedStyle)
+            }
+            u.SetWindowPos(hwnd, null, 0, 0, 0, 0, SWP_REFRAME)
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * F / F11 / double-click / the button: full screen (no title bar, covering the taskbar) ↔ back to the window
+     * as it was (maximised or its own size, with minimise, maximise and close).
+     */
     fun toggleFullscreen() {
         val f = frame ?: return
-        if (fullscreen) {
-            val s = screenBounds()
-            val b = windowedBounds ?: Rectangle(s.x + s.width / 8, s.y + s.height / 8, s.width * 3 / 4, s.height * 3 / 4)
-            fullscreen = false
-            f.bounds = b
-        } else {
-            windowedBounds = f.bounds
+        if (!fullscreen) {
+            wasMaximized = (f.extendedState and java.awt.Frame.MAXIMIZED_BOTH) == java.awt.Frame.MAXIMIZED_BOTH
+            if (!wasMaximized) windowedBounds = f.bounds
             fullscreen = true
-            f.bounds = screenBounds()
+            f.extendedState = java.awt.Frame.NORMAL
+            if (!setFrameless(f, true)) runCatching { f.graphicsConfiguration.device.fullScreenWindow = f }
+            f.bounds = f.graphicsConfiguration?.bounds ?: screenBounds()
+        } else {
+            fullscreen = false
+            if (f.graphicsConfiguration?.device?.fullScreenWindow === f) runCatching { f.graphicsConfiguration.device.fullScreenWindow = null }
+            setFrameless(f, false)
+            val s = screenBounds()
+            f.bounds = windowedBounds ?: Rectangle(s.x + s.width / 10, s.y + s.height / 10, s.width * 4 / 5, s.height * 4 / 5)
+            if (wasMaximized) f.extendedState = java.awt.Frame.MAXIMIZED_BOTH
         }
-        overlay?.toFront()
+        javax.swing.Timer(250) { overlay?.toFront(); overlay?.requestFocus() }.apply { isRepeats = false; start() }
     }
 
     private fun moveBy(dx: Int, dy: Int) {
-        if (fullscreen) return
+        // The window has its own title bar to drag now
+        if (true) return
         val f = frame ?: return
         f.setLocation(f.x + dx, f.y + dy)
     }
@@ -245,6 +304,8 @@ object PlayerHost {
         Thread { runCatching { mp?.release() } }.start()
         overlay?.dispose(); overlay = null
         frame?.dispose(); frame = null
+        videoCanvas = null
+        fullscreen = false
         isOpen = false
         mainWindow?.toFront()
         // Home and the title page refresh (like coming back from Android's player screen)
