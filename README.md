@@ -45,7 +45,7 @@ Everything the Android app has, the Windows way:
 - The top bar (**Home · Library · Search · Add · Profile**) with the clock, plus **Watch together**.
 - The **glass highlight** glides to the card under your mouse pointer (or the keyboard's highlight).
 - **F5** reloads a page. Coming back to PHOENIXA after a while, or closing the player, refreshes Home.
-- Make the window narrow and PHOENIXA switches to the phone layout, with the bottom bar (like a tablet held upright). On a laptop it shows the battery next to the clock.
+- Make the window narrow and PHOENIXA switches to the phone layout, with the bottom bar (like a tablet held upright); its top strip shows the time and, on a laptop, the battery.
 
 ### Browsing and title pages
 - Library grids sorted by Recently Added, A–Z, Top Rated, Release Year or Random; PHOENIXA remembers where you were.
@@ -112,6 +112,8 @@ For anything else, email **hanson.in@outlook.com**.
 ## 🛠 Build from source
 
 Every push builds PHOENIXA with GitHub Actions on Windows (installer, MSI and portable zip), tests it, and publishes it to **Releases → latest**.
+
+The test starts the packaged app, signs in, opens every page, plays a film with the real player (seek, pause, panels, full screen) and starts and leaves a watch party. It uses Jellyfin's public demo server, or your own server when the repository has the secrets `PHX_SERVER`, `PHX_USER` and `PHX_PASS`.
 
 Locally you need JDK 17+ and Gradle 8.14; put libVLC (`libvlc.dll`, `libvlccore.dll` and `plugins\` from VLC 3.0 64-bit) in `appResources\windows\vlc`, then:
 

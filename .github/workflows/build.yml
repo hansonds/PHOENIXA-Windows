@@ -59,6 +59,11 @@ jobs:
         continue-on-error: true
         timeout-minutes: 12
         shell: pwsh
+        # Optional repository secrets to test against your own server (otherwise Jellyfin's public demo server)
+        env:
+          PHX_SERVER: ${{ secrets.PHX_SERVER }}
+          PHX_USER: ${{ secrets.PHX_USER }}
+          PHX_PASS: ${{ secrets.PHX_PASS }}
         run: |
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "Resolution unchanged: $_" }
           Add-Type -AssemblyName System.Windows.Forms

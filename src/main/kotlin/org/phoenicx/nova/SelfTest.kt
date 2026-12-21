@@ -37,9 +37,10 @@ object SelfTest {
     fun signIn() {
         if (!enabled) return
         val app = NovaApp.instance
-        val server = System.getenv("PHX_SERVER") ?: "https://demo.jellyfin.org/stable"
-        val user = System.getenv("PHX_USER") ?: "demo"
-        val pass = System.getenv("PHX_PASS") ?: ""
+        // Your own server when the repository has the PHX_SERVER / PHX_USER / PHX_PASS secrets, else Jellyfin's public demo
+        val server = System.getenv("PHX_SERVER")?.takeIf { it.isNotBlank() } ?: "https://demo.jellyfin.org/stable"
+        val user = System.getenv("PHX_USER")?.takeIf { it.isNotBlank() && System.getenv("PHX_SERVER").orEmpty().isNotBlank() } ?: "demo"
+        val pass = System.getenv("PHX_PASS")?.takeIf { System.getenv("PHX_SERVER").orEmpty().isNotBlank() } ?: ""
         kotlinx.coroutines.runBlocking {
             val r = runCatching {
                 val base = app.api.normalizeServer(server)
