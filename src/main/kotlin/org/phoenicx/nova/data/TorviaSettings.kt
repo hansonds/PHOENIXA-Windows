@@ -43,7 +43,9 @@ class TorviaSettingsApi(private val api: JellyfinApi) {
     suspend fun save(changes: Map<String, Any?>) {
         val c = config()
         changes.forEach { (k, v) -> c.put(k, v ?: JSONObject.NULL) }
-        send("POST", "/Plugins/$PLUGIN_ID/Configuration", c)
+        // Saving the whole settings again is harmless, so a dropped connection is tried once more
+        try { send("POST", "/Plugins/$PLUGIN_ID/Configuration", c) }
+        catch (e: java.io.IOException) { send("POST", "/Plugins/$PLUGIN_ID/Configuration", c) }
     }
 
     suspend fun status(): JSONObject = obj(get("/PhoenicxTorBox/Status"))

@@ -24,6 +24,7 @@ USERS = [
 ]
 
 class H(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"   # keep-alive, like Jellyfin
     def log_message(self, *a): pass
     def send(self, code, obj=None):
         b = b"" if obj is None else json.dumps(obj).encode()
