@@ -90,6 +90,9 @@ object SyncPlay {
     private var awaitingReady = false
     private var reportedBuffering = false
     private var suppressBufferingUntil = 0L
+    private var bufferingCheck: kotlinx.coroutines.Job? = null
+    /** How many times we made the group wait for us (self-test) */
+    var bufferingReports = 0; private set
     private var lastCommandKey: String? = null
     private var scheduled: Runnable? = null
     /** While playing: the server's (time, position) to check we haven't drifted */
@@ -435,8 +438,17 @@ object SyncPlay {
         if (!inGroup || target !== t || playlistItemId == null || t.syncItemId?.ids() != itemId) return
         if (buffering) {
             if (System.currentTimeMillis() < suppressBufferingUntil || reportedBuffering) return
-            reportedBuffering = true
-            report("/SyncPlay/Buffering", t)
+            // Only a real wait makes the whole group wait: the Windows player says "loading" for
+            // very short moments too, and each report would pause everyone
+            bufferingCheck?.cancel()
+            bufferingCheck = scope.launch {
+                delay(1500)
+                val tt = target ?: return@launch
+                if (tt !== t || tt.syncReady || reportedBuffering || System.currentTimeMillis() < suppressBufferingUntil) return@launch
+                reportedBuffering = true
+                bufferingReports++
+                report("/SyncPlay/Buffering", tt)
+            }
         } else if (t.syncReady && (reportedBuffering || awaitingReady)) {
             sendReady()
         }

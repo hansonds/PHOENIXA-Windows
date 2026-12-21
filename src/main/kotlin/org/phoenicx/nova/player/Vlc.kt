@@ -56,9 +56,8 @@ object Vlc {
         "--quiet",
         "--no-stats",
         "--avcodec-hw=any",
-        // Smaller start-up buffer and jumps to the nearest key frame: a jump plays again in about a second
+        // Smaller start-up buffer: a jump plays again sooner. (Exact jumps, not key-frame jumps: watch parties need them.)
         "--network-caching=1500",
-        "--input-fast-seek",
         "--file-caching=1000",
         "--http-reconnect",
         "--no-sub-autodetect-file",

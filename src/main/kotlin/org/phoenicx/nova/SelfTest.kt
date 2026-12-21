@@ -274,6 +274,28 @@ object SelfTest {
                 ok("player closes", !PlayerHost.isOpen)
             }
         }
+        // ---- a watch party that plays: it must keep playing, and a jump must play on ----
+        if (movie != null) {
+            val sp = org.phoenicx.nova.syncplay.SyncPlay
+            val made = runCatching { sp.create(movie) }
+            var c: org.phoenicx.nova.player.PlayerController? = null
+            repeat(60) { if (c?.isPlaying != true) { delay(500); c = PlayerHost.controllerForTest } }
+            val pc = c
+            ok("watch party starts the film", pc?.isPlaying == true, "create → ${made.getOrNull() ?: made.exceptionOrNull() ?: "ok"} · in group ${sp.inGroup}")
+            if (pc != null) {
+                delay(6000)
+                val p1 = pc.position; delay(15_000); val p2 = pc.position
+                shot("17w-watch-party", screenRect())
+                ok("watch party keeps playing (15 s)", pc.isPlaying && p2 - p1 in 12_000..18_000, "$p1 → $p2 · waits reported ${sp.bufferingReports}")
+                val before = pc.position
+                pc.seekBy(60_000); delay(10_000)
+                ok("watch party jump plays on", pc.isPlaying && pc.position > before + 60_000, "$before → ${pc.position} · playing ${pc.isPlaying} · waits reported ${sp.bufferingReports}")
+                val p3 = pc.position; delay(8000)
+                ok("watch party keeps playing after the jump", pc.isPlaying && pc.position - p3 in 6_000..10_000, "$p3 → ${pc.position}")
+            }
+            sp.leave(); delay(1500)
+            PlayerHost.close(); delay(3000)
+        }
         shot("18-home-after-player")
         // Signed out: the sign-in page
         val keep = app.prefs.profiles

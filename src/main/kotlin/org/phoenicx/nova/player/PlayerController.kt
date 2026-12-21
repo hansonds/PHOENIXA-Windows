@@ -440,6 +440,11 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
             if (arrived || System.currentTimeMillis() > pendingUntil) pendingSeek = null
         }
         position = pendingSeek ?: t
+        // libVLC sometimes says "loading" while the film is plainly moving on: trust the clock
+        if (buffering && isPlaying && pendingSeek == null && lastTick in 1 until t && t - lastTick < 5000) {
+            buffering = false; onBufferingChanged()
+        }
+        lastTick = t
         if (position > 0 && !buffering) lastPos = position
         val d = runCatching { p.status().length() }.getOrDefault(0L)
         if (d > 0) duration = d
@@ -506,6 +511,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
 
     /** Where a jump is going while it's on its way (the time and seek bar show it at once) */
     private var pendingSeek: Long? = null
+    private var lastTick = 0L
     private var pendingUntil = 0L
     private var seekJob: kotlinx.coroutines.Job? = null
     private var lastSeekAt = 0L
@@ -716,7 +722,8 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     override val syncPlayWhenReady: Boolean get() = playWhenReady
     override val syncReady: Boolean get() {
         val st = runCatching { player?.status()?.state() }.getOrNull()
-        return !buffering && (st == State.PLAYING || st == State.PAUSED)
+        // Paused at the right point counts as ready (libVLC may not finish "loading" while paused)
+        return st == State.PAUSED || (st == State.PLAYING && !buffering)
     }
     override fun syncLoad(itemId: String, startMs: Long) {
         if (speed != 1f) { speed = 1f; runCatching { player?.controls()?.setRate(1f) } }
