@@ -312,7 +312,7 @@ object PlayerHost {
         val cv = videoCanvas
         // Release libVLC's player first, then take the video away and show the pages again
         Thread {
-            runCatching { mp?.stop() }
+            runCatching { mp?.controls()?.stop() }
             runCatching { mp?.release() }
             SwingUtilities.invokeLater {
                 if (f != null && cv != null) { f.layeredPane.remove(cv); f.layeredPane.revalidate() }
