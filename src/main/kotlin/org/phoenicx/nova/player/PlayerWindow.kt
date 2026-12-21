@@ -62,6 +62,8 @@ object PlayerHost {
     private var frame: JFrame? = null
     private var overlay: ComposeDialog? = null
     private var controller: PlayerController? = null
+    /** For the developer self-test only */
+    val controllerForTest: PlayerController? get() = controller
     private var fullscreen = true
     private var windowedBounds: Rectangle? = null
     private var mediaPlayer: uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer? = null

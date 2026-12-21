@@ -82,6 +82,7 @@ fun main() {
     System.setProperty("sun.java2d.uiScale.enabled", "true")
     val app = NovaApp.create()
     app.startUp()
+    SelfTest.signIn()
 
     // Pictures: shared memory cache, and up to 250 MB on disk (oldest removed first)
     SingletonImageLoader.setSafe { ctx ->
@@ -236,6 +237,7 @@ fun NovaRoot() {
     }
 
     BackHandler(enabled = nav.stack.size > 1) { nav.back() }
+    if (SelfTest.enabled) LaunchedEffect(Unit) { SelfTest.run(nav) }
 
     // Opened from a notification: show that title (or the Downloads page)
     val toOpen = MainScreen.pendingOpen.value

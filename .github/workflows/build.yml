@@ -38,6 +38,7 @@ jobs:
           Copy-Item "$src\plugins" "$dst\plugins" -Recurse
           # Not needed by PHOENIXA (VLC's own window, skins, scripts, visualisations): smaller download
           Remove-Item "$dst\plugins\gui", "$dst\plugins\lua", "$dst\plugins\visualization", "$dst\plugins\video_splitter" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item "$dst\plugins\stream_out", "$dst\plugins\access_output", "$dst\plugins\mux", "$dst\plugins\services_discovery", "$dst\plugins\control" -Recurse -Force -ErrorAction SilentlyContinue
           Get-ChildItem "$dst\plugins" -Recurse -Filter "*.dat" | Remove-Item -Force -ErrorAction SilentlyContinue
           "libVLC size: " + [math]::Round(((Get-ChildItem $dst -Recurse | Measure-Object Length -Sum).Sum / 1MB), 1) + " MB"
 
@@ -52,6 +53,21 @@ jobs:
           Copy-Item (Get-ChildItem build\compose\binaries\main\msi\*.msi | Select-Object -First 1).FullName "PHOENIXA-Windows.msi"
           Copy-Item (Get-ChildItem build\compose\binaries\main\exe\*.exe | Select-Object -First 1).FullName "PHOENIXA-Windows-Setup.exe"
           Get-ChildItem PHOENIXA-Windows* | Format-Table Name, Length
+
+      # ---------- Test: the packaged app (its own Java and libVLC) against a public Jellyfin demo server ----------
+      - name: Self-test (sign in, every page, playback)
+        continue-on-error: true
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "Resolution unchanged: $_" }
+          Add-Type -AssemblyName System.Windows.Forms
+          "Screen: " + [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $app = "build\compose\binaries\main\app\PHOENIXA"
+          Get-ChildItem "$app\app\resources" | Format-Table Name
+          $env:PHOENIXA_SELFTEST = "1"
+          & "$app\runtime\bin\java.exe" "-Dcompose.application.resources.dir=$((Resolve-Path "$app\app\resources").Path)" -cp "$app\app\*" org.phoenicx.nova.MainKt
+          "Exit code: $LASTEXITCODE"
 
       - uses: actions/upload-artifact@v4
         with:
