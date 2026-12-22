@@ -331,7 +331,7 @@ fun PlayerScreen(
         // The loading circle only for real waits, not for the short load after a jump
         var spin by remember { mutableStateOf(false) }
         LaunchedEffect(c.buffering) { spin = false; if (c.buffering) { delay(900); spin = true } }
-        if (c.buffering && c.error == null && (spin || c.fresh)) {
+        if (c.error == null && (c.fresh || (c.buffering && spin))) {
             Box(Modifier.align(Alignment.Center).size(90.dp)) { NovaLoader() }
             if (c.reconnecting) {
                 Text(

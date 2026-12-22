@@ -272,7 +272,11 @@ object SelfTest {
             var c: org.phoenicx.nova.player.PlayerController? = null
             repeat(60) { if (c == null || c?.isPlaying != true) { delay(500); c = PlayerHost.controllerForTest } }
             val pc = c
-            delay(6000)
+            val opened = System.currentTimeMillis()
+            var waited = 0
+            while ((pc?.position ?: 1L) <= 0L && waited < 40) { delay(500); waited++ }
+            log("first picture ${System.currentTimeMillis() - opened} ms after libVLC started")
+            delay(5000)
             ok("player opens", pc != null)
             val frames = java.awt.Frame.getFrames().filter { it.isVisible }
             ok("player inside the main window (one taskbar button)", frames.size == 1, "visible frames: ${frames.size}")
