@@ -338,7 +338,7 @@ object SyncPlay {
         itemId = now.first
         if (!changed) return
         val startMs = d.optLong("StartPositionTicks", 0) / 10_000
-        anchor = null; lastCommandKey = null
+        anchor = null; lastCommandKey = null; seekingTo = null
         awaitingReady = true; reportedBuffering = false
         val t = target
         if (t != null) t.syncLoad(now.first, startMs)
@@ -349,9 +349,15 @@ object SyncPlay {
         val pid = c.optString("PlaylistItemId")
         if (playlistItemId != null && pid.isNotBlank() && pid != playlistItemId) return
         val key = c.optString("Command") + c.optString("When") + c.optLong("PositionTicks")
-        if (key == lastCommandKey) return
-        lastCommandKey = key
         val t = target ?: return
+        // The server repeats a command when we're not where it wants us: only skip it if there's nothing to do
+        if (key == lastCommandKey) when (c.optString("Command")) {
+            "Unpause" -> if (t.syncPlayWhenReady) return
+            "Pause" -> if (!t.syncPlayWhenReady) return
+            "Seek" -> {}
+            else -> return
+        }
+        lastCommandKey = key
         if (t.syncItemId?.ids() != itemId) return
         val whenServer = runCatching { Instant.parse(c.optString("When")).toEpochMilli() }.getOrNull() ?: serverNow()
         val whenLocal = whenServer - offsetMs
@@ -384,17 +390,36 @@ object SyncPlay {
             }
             "Seek" -> {
                 anchor = null
+                seekingTo = posMs
+                awaitingReady = true
                 t.syncPause()
                 t.syncSeek(posMs)
-                awaitingReady = true
-                // Already there (no loading needed): say we're ready straight away
-                main.postDelayed({ if (awaitingReady && target?.syncReady == true) sendReady() }, 600)
+                seekWait?.cancel()
+                seekWait = scope.launch { arriveThenReady(t, posMs) }
             }
             "Stop" -> {
                 anchor = null
                 t.syncStop()
             }
         }
+    }
+
+    /** A group jump on its way: where to (null = none) */
+    private var seekingTo: Long? = null
+    private var seekWait: Job? = null
+
+    /**
+     * Says "ready" only once the picture really is at the new place. Said too early (still at the old place),
+     * the server sends the jump again and everyone keeps waiting. If the player missed the jump, it's asked again.
+     */
+    private suspend fun arriveThenReady(t: SyncTarget, posMs: Long) {
+        for (i in 1..32) {
+            delay(250)
+            if (target !== t || !awaitingReady || seekingTo != posMs) return
+            if (t.syncReady && kotlin.math.abs(t.syncPositionMs - posMs) < 1500) break
+            if (i == 10 || i == 20) t.syncSeek(posMs)
+        }
+        sendReady(posMs)
     }
 
     /** A small correction seek that shouldn't make the whole group wait */
@@ -425,7 +450,7 @@ object SyncPlay {
 
     // =============================================================== from our player
 
-    fun attach(t: SyncTarget) { target = t }
+    fun attach(t: SyncTarget) { target = t; seekingTo = null }
     fun detach(t: SyncTarget) {
         if (target === t) {
             target = null
@@ -436,6 +461,7 @@ object SyncPlay {
     /** The player is loading / ready: tell the group, so nobody runs ahead */
     fun onPlayerState(t: SyncTarget, buffering: Boolean) {
         if (!inGroup || target !== t || playlistItemId == null || t.syncItemId?.ids() != itemId) return
+        if (seekingTo != null) return   // arriveThenReady answers for a jump
         if (buffering) {
             if (System.currentTimeMillis() < suppressBufferingUntil || reportedBuffering) return
             // Only a real wait makes the whole group wait: the Windows player says "loading" for
@@ -454,16 +480,16 @@ object SyncPlay {
         }
     }
 
-    private fun sendReady() {
+    private fun sendReady(at: Long? = null) {
         val t = target ?: return
-        reportedBuffering = false; awaitingReady = false
-        report("/SyncPlay/Ready", t)
+        reportedBuffering = false; awaitingReady = false; seekingTo = null
+        report("/SyncPlay/Ready", t, at)
     }
 
-    private fun report(path: String, t: SyncTarget) {
+    private fun report(path: String, t: SyncTarget, at: Long? = null) {
         val body = JSONObject()
             .put("When", Instant.ofEpochMilli(serverNow()).toString())
-            .put("PositionTicks", t.syncPositionMs * 10_000)
+            .put("PositionTicks", (at ?: t.syncPositionMs) * 10_000)
             .put("IsPlaying", t.syncPlayWhenReady)
             .put("PlaylistItemId", playlistItemId)
         scope.launch { runCatching { api.raw("POST", path, body) } }

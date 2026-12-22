@@ -355,6 +355,16 @@ object SelfTest {
                 val before = pc.position
                 pc.seekBy(60_000); delay(10_000)
                 ok("watch party jump plays on", pc.isPlaying && pc.position > before + 60_000, "$before → ${pc.position} · playing ${pc.isPlaying} · waits reported ${sp.bufferingReports}")
+                // Again and again, forwards and back: the group must never stay waiting
+                var stuck = 0
+                val jumps = listOf(30_000L, -20_000L, 90_000L, 10_000L, -60_000L, 120_000L)
+                for (j in jumps) {
+                    val from = pc.position
+                    pc.seekBy(j); delay(9000)
+                    val to = pc.position; delay(1500)
+                    if (!pc.isPlaying || pc.position <= to || kotlin.math.abs(to - (from + j)) > 11_000) { stuck++; log("jump $j: $from → $to → ${pc.position} playing ${pc.isPlaying}") }
+                }
+                ok("watch party: ${jumps.size} jumps in a row", stuck == 0, "$stuck stuck · waits reported ${sp.bufferingReports}")
                 val p3 = pc.position; delay(8000)
                 ok("watch party keeps playing after the jump", pc.isPlaying && pc.position - p3 in 6_000..10_000, "$p3 → ${pc.position}")
             }
