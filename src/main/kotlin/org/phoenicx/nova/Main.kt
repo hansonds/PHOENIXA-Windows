@@ -179,12 +179,12 @@ fun main() {
                 })
                 0
             }
-            // The title bar belongs to the app: the page's own colour (it follows the chosen theme), black around a film
+            // The title bar belongs to the app: the page's own colour (it follows the chosen theme); the player makes it black around a film
             val nova = org.phoenicx.nova.ui.theme.Nova
-            val barColor = if (PlayerHost.isOpen) androidx.compose.ui.graphics.Color.Black else lerp(nova.Bg, nova.Glow1.compositeOver(nova.Bg), 0.4f)
+            val barColor = lerp(nova.Bg, nova.Glow1.compositeOver(nova.Bg), 0.4f)
             val barText = nova.TextDim.compositeOver(barColor)
             LaunchedEffect(barColor, barText) {
-                org.phoenicx.nova.platform.WindowLook.titleBar(window, barColor.toArgb() and 0xFFFFFF, barText.toArgb() and 0xFFFFFF)
+                org.phoenicx.nova.platform.WindowLook.pageColours(window, barColor.toArgb() and 0xFFFFFF, barText.toArgb() and 0xFFFFFF)
             }
             LaunchedEffect(Unit) { org.phoenicx.nova.platform.WindowLook.icons(window) }
             var sizePx by remember { mutableStateOf(IntSize.Zero) }

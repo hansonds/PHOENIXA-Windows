@@ -68,6 +68,21 @@ object WindowLook {
         return set(w, 35, bgr(bar))          // the bar
     }
 
+    private var page: Pair<Int, Int>? = null
+    private var film = false
+
+    /** The colours for the app's pages (kept, for when a film ends) */
+    fun pageColours(w: java.awt.Window, bar: Int, text: Int) {
+        page = bar to text
+        if (!film) titleBar(w, bar, text)
+    }
+
+    /** Black title bar around a film; the page's colours again afterwards */
+    fun film(w: java.awt.Window, on: Boolean) {
+        film = on
+        if (on) titleBar(w, 0x000000, 0x9A9A9A) else page?.let { titleBar(w, it.first, it.second) }
+    }
+
     /** Title bar and taskbar icons: at the smallest sizes just the phoenix, so it stays clear */
     fun icons(w: java.awt.Window) {
         w.iconImages = listOf(16, 20, 24, 32, 40, 48, 64, 256).mapNotNull { n ->

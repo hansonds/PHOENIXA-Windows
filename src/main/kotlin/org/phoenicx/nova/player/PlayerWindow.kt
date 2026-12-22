@@ -110,6 +110,7 @@ object PlayerHost {
         // hidden and the video fills the window under its normal title bar
         val f = (mainWindow as? JFrame) ?: JFrame("PHOENIXA").also { it.bounds = screenBounds(); it.isVisible = true }
         blacken(f)
+        org.phoenicx.nova.platform.WindowLook.film(f, true)
         hiddenPages = f.contentPane.components.filter { it.isVisible }
         // First the black screen on top, then the pages below it go away
         canvas.bounds = f.contentPane.bounds
@@ -352,6 +353,7 @@ object PlayerHost {
         detach?.invoke(); detach = null
         val f = frame
         val cv = videoCanvas
+        f?.let { org.phoenicx.nova.platform.WindowLook.film(it, false) }
         // The pages come back at once; libVLC may need a moment to stop (slow internet), then its picture area goes
         val pages = hiddenPages
         hiddenPages = emptyList()
