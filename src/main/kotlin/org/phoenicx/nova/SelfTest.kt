@@ -342,7 +342,7 @@ object SelfTest {
         delay(7000)
         val names = listOf("overview", "library-playback", "search-add", "notifications", "version")
         names.forEachIndexed { i, n ->
-            org.phoenicx.nova.ui.screens.TorviaHook.part = i
+            org.phoenicx.nova.ui.screens.DashMemory.torviaPart = i
             delay(3500)
             shot("T$i-$n")
             if (i in 0..3) {
@@ -355,7 +355,7 @@ object SelfTest {
             }
         }
         // Change two settings in the page and save: the server must get them, and keep everything else
-        org.phoenicx.nova.ui.screens.TorviaHook.part = 2
+        org.phoenicx.nova.ui.screens.DashMemory.torviaPart = 2
         delay(2000)
         val save = org.phoenicx.nova.ui.screens.TorviaHook.setAndSave
         ok("save hook ready", save != null)
@@ -374,9 +374,77 @@ object SelfTest {
             c != null && c.optString("SigningSecret") == "keep-me-unchanged" && c.optString("TorBoxApiKey") == "tb-secret-key" &&
                 c.optString("NameFixes").contains("Real Title") && c.optInt("ConfigVersion") == 3,
         )
+        dashboard(app)
         log("server calls: " + (log?.optJSONArray("log")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.contains("Torvia") || it.contains("TorBox") || it.contains("Plugins") }.distinct().joinToString(", ") } ?: "?"))
         log("DONE failures=$failures")
         delay(1000)
         kotlin.system.exitProcess(if (failures == 0) 0 else 3)
+    }
+
+    /** Profile pictures, every library setting, and Torvia right under Overview (stand-in server) */
+    private suspend fun dashboard(app: NovaApp) {
+        val sa = org.phoenicx.nova.data.ServerAdmin(app.api)
+        val mem = org.phoenicx.nova.ui.screens.DashMemory
+        val t = org.phoenicx.nova.ui.screens.DashTest
+        suspend fun server() = runCatching { org.json.JSONObject(app.api.raw("GET", "/__log").second) }.getOrDefault(org.json.JSONObject())
+
+        mem.tab = 0; delay(5000); shot("U0-overview")
+
+        // A tall photo becomes a square picture; the page shows it
+        val uid = "fedcba9876543210fedcba9876543210"
+        val pic = runCatching {
+            val img = java.awt.image.BufferedImage(900, 1400, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            img.createGraphics().apply {
+                color = java.awt.Color(40, 120, 200); fillRect(0, 0, 900, 1400)
+                color = java.awt.Color(250, 210, 170); fillOval(250, 350, 400, 480); dispose()
+            }
+            val f = java.io.File.createTempFile("phx", ".jpg"); javax.imageio.ImageIO.write(img, "jpg", f)
+            val png = org.phoenicx.nova.platform.UserPicture.prepare(f)
+            val back = javax.imageio.ImageIO.read(png.inputStream())
+            ok("photo becomes a square PNG", back.width == 512 && back.height == 512, "${back.width}x${back.height}")
+            sa.setUserPicture(uid, png); sa.setUserPicture(app.api.userId, png)
+            app.api.ownPictureChanged(sa.users().first { it.id == app.api.userId }.imageTag)
+        }
+        ok("profile picture saved", pic.isSuccess && server().optJSONObject("pictures")?.length() == 2, pic.exceptionOrNull()?.toString().orEmpty())
+        mem.tab = 2; delay(4000); shot("U1-users")
+        t.open = "user:$uid"; delay(3000); shot("U2-user-picture")
+        ok("profile picture removed", runCatching { sa.removeUserPicture(uid) }.isSuccess && server().optJSONObject("pictures")?.length() == 1)
+
+        // Library settings: change some, save, and nothing else may change
+        mem.tab = 3; delay(3500); shot("L0-libraries")
+        t.open = "lib:Movies"; delay(3000)
+        listOf("general", "details", "pictures", "subtitles", "previews").forEachIndexed { i, n -> t.part = i; delay(1800); shot("L1-$n") }
+        val r = runCatching {
+            val lib = sa.libraries().first { it.name == "Movies" }
+            val f = org.phoenicx.nova.data.LibraryForm(org.json.JSONObject(lib.options.toString()), sa.libraryChoices("movies", false), null)
+            ok("opening a library changes nothing", !f.dirty)
+            f.set("PreferredMetadataLanguage", "ml"); f.set("SubtitleDownloadLanguages", listOf("mal", "eng"))
+            f.toggle("Podnapisi", "DisabledSubtitleFetchers")
+            f.moveType("Movie", "MetadataFetcherOrder", f.typeProviders("Movie", "MetadataFetchers", "MetadataFetcherOrder").map { it.name }, "The Open Movie Database", -1)
+            f.toggleType("Movie", "ImageFetchers", "Fanart"); f.setPicture("Movie", "Backdrop", 3, 1920)
+            ok("changes are noticed", f.dirty)
+            sa.saveLibraryOptions(lib.itemId, f.options)
+        }
+        val o = server().optJSONArray("libraries")?.optJSONObject(0)?.optJSONObject("LibraryOptions") ?: org.json.JSONObject()
+        val mt = o.optJSONArray("TypeOptions")?.optJSONObject(0) ?: org.json.JSONObject()
+        ok(
+            "library settings reach the server",
+            r.isSuccess && o.optString("PreferredMetadataLanguage") == "ml" && o.optJSONArray("SubtitleDownloadLanguages")?.length() == 2 &&
+                o.optJSONArray("DisabledSubtitleFetchers")?.toString() == "[\"Podnapisi\"]" && mt.optJSONArray("MetadataFetcherOrder")?.optString(0) == "The Open Movie Database" &&
+                mt.optJSONArray("ImageFetchers")?.length() == 2 && mt.optJSONArray("MetadataFetchers")?.length() == 2,
+            (r.exceptionOrNull()?.toString() ?: "") + " " + mt,
+        )
+        ok("other library settings and folders kept", o.optString("FutureSetting") == "keep-me" && o.optJSONArray("PathInfos")?.optJSONObject(0)?.optString("Path") == "/media/movies" && o.optString("MetadataCountryCode") == "IN")
+
+        // A new library with settings and two folders
+        t.part = 0; t.open = "lib+"; delay(3000); shot("L2-add-library")
+        val add = runCatching {
+            val f = org.phoenicx.nova.data.LibraryForm(org.phoenicx.nova.data.LibraryForm.startNew(null), sa.libraryChoices("tvshows", true), null)
+            f.set("EnableTrickplayImageExtraction", true)
+            sa.addLibrary("Test shows", "tvshows", listOf("/media/a", "/media/b"), f.options)
+        }
+        val made = sa.libraries().firstOrNull { it.name == "Test shows" }
+        ok("library added with its settings", add.isSuccess && made?.paths?.size == 2 && made.type == "tvshows" && made.options.optBoolean("EnableTrickplayImageExtraction") && made.options.optJSONArray("TypeOptions")?.length() == 3, add.exceptionOrNull()?.toString().orEmpty())
+        t.open = "lib:Test shows"
     }
 }

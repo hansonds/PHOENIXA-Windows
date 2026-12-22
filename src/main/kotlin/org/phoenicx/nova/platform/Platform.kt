@@ -256,6 +256,15 @@ object Os {
         return File(d.directory, f)
     }
 
+    /** Choose a picture from this PC */
+    fun pickImage(title: String): File? {
+        val d = java.awt.FileDialog(null as java.awt.Frame?, title, java.awt.FileDialog.LOAD)
+        d.file = "*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif"
+        d.isVisible = true
+        val f = d.file ?: return null
+        return File(d.directory, f)
+    }
+
     /** This computer's name ("HANSON-OMEN"), shown on the server's Devices page */
     val computerName: String by lazy {
         System.getenv("COMPUTERNAME")?.takeIf { it.isNotBlank() }

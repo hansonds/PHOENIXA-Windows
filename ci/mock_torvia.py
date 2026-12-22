@@ -1,6 +1,7 @@
 """A tiny stand-in for a Jellyfin server with the Torvia plugin, for the CI self-test of
 Dashboard -> Torvia only (the real server can't be reached from CI). Records every write."""
-import json, sys, re
+import base64, json, sys, re
+from urllib.parse import parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PID = "d793e3f9364f46409ebb7c807bfcb90e"
@@ -23,6 +24,28 @@ USERS = [
     {"Id": "11112222333344445555666677778888", "Name": "jilu", "Policy": {"IsAdministrator": False, "IsDisabled": False}, "HasPassword": True},
 ]
 
+PICTURES = {}
+def dl(*names, on=True): return [{"Name": n, "DefaultEnabled": on} for n in names]
+def choices(kind):
+    kinds = {"movies": ["Movie"], "tvshows": ["Series", "Season", "Episode"], "music": ["MusicArtist", "MusicAlbum", "Audio"]}.get(kind, ["Movie", "Series", "Season", "Episode"])
+    pics = {"Movie": ["Primary", "Art", "Banner", "Disc", "Logo", "Thumb", "Backdrop"], "Series": ["Primary", "Art", "Banner", "Logo", "Thumb", "Backdrop"], "Season": ["Primary", "Banner", "Thumb"]}
+    return {"MetadataSavers": dl("Nfo", on=False), "MetadataReaders": dl("Nfo", "Emby Xml"), "SubtitleFetchers": dl("Open Subtitles", "Podnapisi") if kind != "music" else [],
+            "LyricFetchers": dl("LrcLib") if kind == "music" else [], "MediaSegmentProviders": dl("Chapter Segments Provider", "Intro Skipper"),
+            "TypeOptions": [{"Type": k, "MetadataFetchers": dl("TheMovieDb", "The Open Movie Database"), "ImageFetchers": dl("TheMovieDb", "Fanart", "Screen Grabber"),
+                             "SimilarItemProviders": [], "SupportedImageTypes": pics.get(k, ["Primary"]),
+                             "DefaultImageOptions": [{"Type": "Backdrop", "Limit": 1, "MinWidth": 1280}] if "Backdrop" in pics.get(k, []) else []} for k in kinds]}
+def libopts(path):
+    o = {k: False for k in ["EnableLUFSScan", "EnableChapterImageExtraction", "ExtractChapterImagesDuringLibraryScan", "EnableTrickplayImageExtraction", "ExtractTrickplayImagesDuringLibraryScan",
+         "SaveLocalMetadata", "EnableEmbeddedTitles", "EnableEmbeddedExtrasTitles", "EnableEmbeddedEpisodeInfos", "SkipSubtitlesIfEmbeddedSubtitlesPresent", "SaveSubtitlesWithMedia", "SaveLyricsWithMedia",
+         "SaveTrickplayWithMedia", "PreferNonstandardArtistsTag", "UseCustomTagDelimiters", "AutomaticallyAddToCollection"]}
+    o.update({"Enabled": True, "EnablePhotos": True, "EnableRealtimeMonitor": True, "EnableInternetProviders": True, "EnableAutomaticSeriesGrouping": True, "SkipSubtitlesIfAudioTrackMatches": True, "RequirePerfectSubtitleMatch": True,
+              "AutomaticRefreshIntervalDays": 0, "PreferredMetadataLanguage": "en", "MetadataCountryCode": "IN", "SeasonZeroDisplayName": "Specials", "AllowEmbeddedSubtitles": "AllowAll",
+              "PathInfos": [{"Path": path}], "DisabledLocalMetadataReaders": [], "DisabledSubtitleFetchers": [], "SubtitleFetcherOrder": [], "DisabledMediaSegmentProviders": [], "MediaSegmentProviderOrder": [],
+              "DisabledLyricFetchers": [], "LyricFetcherOrder": [], "CustomTagDelimiters": ["/", "|"], "DelimiterWhitelist": [], "TypeOptions": [], "FutureSetting": "keep-me"})
+    return o
+LIBS = [{"Name": "Movies", "ItemId": "aaaa0000aaaa0000aaaa0000aaaa0000", "CollectionType": "movies", "Locations": ["/media/movies"], "LibraryOptions": libopts("/media/movies")},
+        {"Name": "Shows", "ItemId": "bbbb0000bbbb0000bbbb0000bbbb0000", "CollectionType": "tvshows", "Locations": ["/media/shows"], "LibraryOptions": libopts("/media/shows")}]
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"   # keep-alive, like Jellyfin
     def log_message(self, *a): pass
@@ -36,6 +59,7 @@ class H(BaseHTTPRequestHandler):
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
         t = self.rfile.read(n).decode() if n else ""
+        self.text = t
         try: return json.loads(t) if t else {}
         except Exception: return {}
     def route(self, m):
@@ -43,7 +67,37 @@ class H(BaseHTTPRequestHandler):
         pl = p.lower().replace("-", "")
         b = self.body() if m in ("POST", "DELETE") else None
         LOG.append(m + " " + p)
-        if p == "/__log": return self.send(200, {"log": LOG, "config": CONFIG})
+        q = {k: v[0] for k, v in parse_qs(self.path.partition("?")[2], keep_blank_values=True).items()}
+        if p == "/__log": return self.send(200, {"log": LOG, "config": CONFIG, "libraries": LIBS, "pictures": {k: len(v) for k, v in PICTURES.items()}})
+        if p == "/UserImage":
+            uid = q.get("userId", "").replace("-", "")
+            user = next((u for u in USERS if u["Id"] == uid), None)
+            if not user: return self.send(404)
+            if m == "DELETE": PICTURES.pop(uid, None); user.pop("PrimaryImageTag", None); return self.send(204)
+            data = base64.b64decode(self.text, validate=True)
+            if self.headers.get("Content-Type") != "image/png" or data[:4] != b"\x89PNG": return self.send(400)
+            PICTURES[uid] = data; user["PrimaryImageTag"] = "pic%d" % len(LOG)
+            return self.send(204)
+        pic = re.match(r"^/Users/([0-9a-f-]+)/Images/Primary$", p)
+        if pic and m == "GET":
+            data = PICTURES.get(pic.group(1).replace("-", ""))
+            if data is None: return self.send(404)
+            self.send_response(200); self.send_header("Content-Type", "image/png"); self.send_header("Content-Length", str(len(data))); self.end_headers()
+            return self.wfile.write(data)
+        if p == "/Libraries/AvailableOptions": return self.send(200, choices(q.get("libraryContentType", "")))
+        if p == "/Localization/Cultures": return self.send(200, [{"DisplayName": n, "TwoLetterISOLanguageName": a, "ThreeLetterISOLanguageName": b3} for n, a, b3 in
+            [("English", "en", "eng"), ("German", "de", "ger"), ("Hindi", "hi", "hin"), ("Malayalam", "ml", "mal"), ("Tamil", "ta", "tam")]])
+        if p == "/Localization/Countries": return self.send(200, [{"DisplayName": "Germany", "TwoLetterISORegionName": "DE"}, {"DisplayName": "India", "TwoLetterISORegionName": "IN"}])
+        if p == "/Library/VirtualFolders" and m == "GET": return self.send(200, LIBS)
+        if p == "/Library/VirtualFolders" and m == "POST":
+            o = b["LibraryOptions"]
+            LIBS.append({"Name": q["name"], "ItemId": "cccc%028d" % len(LIBS), "CollectionType": q.get("collectionType"), "Locations": [x["Path"] for x in o["PathInfos"]], "LibraryOptions": o})
+            return self.send(204)
+        if p == "/Library/VirtualFolders/LibraryOptions":
+            lib = next((l for l in LIBS if l["ItemId"] == b["Id"]), None)
+            if not lib: return self.send(404)
+            lib["LibraryOptions"] = b["LibraryOptions"]; return self.send(204)
+        if p == "/Environment/Drives": return self.send(200, [{"Name": "/", "Path": "/"}])
         if p == "/System/Info/Public": return self.send(200, {"ServerName": "Torvia Mock", "Version": "10.10.7", "Id": "mock"})
         if p == "/System/Info": return self.send(200, {"ServerName": "Torvia Mock", "Version": "10.10.7", "Id": "mock", "OperatingSystem": "Linux"})
         if p == "/Users/AuthenticateByName": return self.send(200, {"AccessToken": "tok", "ServerId": "mock", "User": USERS[0]})
@@ -81,7 +135,7 @@ class H(BaseHTTPRequestHandler):
         if p == "/TorviaPush/Admin/Send": return self.send(200, {"pushed": True, "ok": 5, "failed": 0})
         if p == "/TorviaPush/Test": return self.send(204)
         if p == "/TorviaPush/Messages": return self.send(200, {"messages": []})
-        if p in ("/Sessions", "/Devices", "/ScheduledTasks", "/Library/VirtualFolders"): return self.send(200, [] if p != "/Devices" else {"Items": []})
+        if p in ("/Sessions", "/Devices", "/ScheduledTasks"): return self.send(200, [] if p != "/Devices" else {"Items": []})
         if m == "GET": return self.send(200, {"Items": [], "TotalRecordCount": 0})
         return self.send(204)
     def do_GET(self): self.route("GET")

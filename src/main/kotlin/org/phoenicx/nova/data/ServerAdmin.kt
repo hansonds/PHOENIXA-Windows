@@ -21,7 +21,9 @@ data class AdminUser(
     val isAdmin: Boolean, val isDisabled: Boolean, val hasPassword: Boolean, val raw: JSONObject,
 ) { val policy: JSONObject get() = raw.optJSONObject("Policy") ?: JSONObject() }
 
-data class VirtualFolder(val name: String, val itemId: String, val type: String?, val paths: List<String>, val refreshing: Boolean, val progress: Double)
+data class VirtualFolder(val name: String, val itemId: String, val type: String?, val paths: List<String>, val refreshing: Boolean, val progress: Double, val options: JSONObject = JSONObject())
+
+data class ServerLanguage(val name: String, val two: String, val three: String)
 
 data class SchedTask(
     val id: String, val name: String, val category: String, val description: String, val state: String,
@@ -148,6 +150,21 @@ class ServerAdmin(private val api: JellyfinApi) {
         if (password.isNotEmpty()) send("POST", "/Users/${enc(id)}/Password", JSONObject().put("CurrentPw", "").put("NewPw", password).put("ResetPassword", false))
     }
 
+    /** Sets someone's profile picture (PNG). Jellyfin takes it as base64 text. */
+    suspend fun setUserPicture(id: String, png: ByteArray) {
+        val b64 = java.util.Base64.getEncoder().encode(png)
+        var (code, text) = api.rawBytes("POST", "/UserImage?userId=${enc(id)}", "image/png", b64)
+        // Jellyfin 10.8 and older has it at the old address
+        if (code == 404 || code == 405) api.rawBytes("POST", "/Users/${enc(id)}/Images/Primary", "image/png", b64).let { code = it.first; text = it.second }
+        if (code !in 200..299) fail(code, text)
+    }
+
+    suspend fun removeUserPicture(id: String) {
+        var (code, text) = api.raw("DELETE", "/UserImage?userId=${enc(id)}", once = true)
+        if (code == 404 || code == 405) api.raw("DELETE", "/Users/${enc(id)}/Images/Primary", once = true).let { code = it.first; text = it.second }
+        if (code !in 200..299) fail(code, text)
+    }
+
     // ---------------------------------------------------------------- libraries
 
     suspend fun libraries(): List<VirtualFolder> =
@@ -156,14 +173,36 @@ class ServerAdmin(private val api: JellyfinApi) {
                 name = v.s("Name"), itemId = v.s("ItemId"), type = v.s("CollectionType").ifBlank { null },
                 paths = v.optJSONArray("Locations").strings(),
                 refreshing = v.s("RefreshStatus").equals("Active", true), progress = v.optDouble("RefreshProgress", 0.0).let { if (it.isNaN()) 0.0 else it },
+                options = v.optJSONObject("LibraryOptions") ?: JSONObject(),
             )
         }.sortedBy { it.name.lowercase() }
 
-    suspend fun addLibrary(name: String, type: String, path: String) {
-        val q = "/Library/VirtualFolders?name=${enc(name.trim())}&collectionType=${enc(type)}&refreshLibrary=true&paths=${enc(path)}"
-        val body = JSONObject().put("LibraryOptions", JSONObject().put("PathInfos", JSONArray().put(JSONObject().put("Path", path))))
-        send("POST", q, body)
+    /** Adds a library with all its settings ([type] "" = mixed movies and shows) */
+    suspend fun addLibrary(name: String, type: String, paths: List<String>, options: JSONObject) {
+        val q = "/Library/VirtualFolders?name=${enc(name.trim())}&refreshLibrary=true" + (if (type.isBlank()) "" else "&collectionType=${enc(type)}")
+        val o = JSONObject(options.toString()).put("PathInfos", JSONArray(paths.map { JSONObject().put("Path", it) }))
+        send("POST", q, JSONObject().put("LibraryOptions", o))
     }
+
+    /** What the server offers for this kind of library: downloaders, readers, savers, picture kinds */
+    suspend fun libraryChoices(type: String, isNew: Boolean): JSONObject =
+        JSONObject(get("/Libraries/AvailableOptions?isNewLibrary=$isNew" + (if (type.isBlank()) "" else "&libraryContentType=${enc(type)}")))
+
+    /** Saves a library's settings. Its folders are taken from the server as they are right now. */
+    suspend fun saveLibraryOptions(itemId: String, options: JSONObject) {
+        val now = libraries().firstOrNull { it.itemId == itemId } ?: throw AdminException("This library isn't on the server any more.")
+        val o = JSONObject(options.toString()).put("PathInfos", now.options.optJSONArray("PathInfos") ?: JSONArray(now.paths.map { JSONObject().put("Path", it) }))
+        send("POST", "/Library/VirtualFolders/LibraryOptions", JSONObject().put("Id", itemId).put("LibraryOptions", o))
+    }
+
+    suspend fun languages(): List<ServerLanguage> =
+        JSONArray(get("/Localization/Cultures")).objects().map {
+            ServerLanguage(it.s("DisplayName"), it.s("TwoLetterISOLanguageName"), it.s("ThreeLetterISOLanguageName").lowercase())
+        }
+
+    /** Country code to name */
+    suspend fun countries(): List<Pair<String, String>> =
+        JSONArray(get("/Localization/Countries")).objects().map { it.s("TwoLetterISORegionName") to it.s("DisplayName") }.distinctBy { it.first }
 
     suspend fun removeLibrary(name: String) { send("DELETE", "/Library/VirtualFolders?name=${enc(name)}&refreshLibrary=true") }
 

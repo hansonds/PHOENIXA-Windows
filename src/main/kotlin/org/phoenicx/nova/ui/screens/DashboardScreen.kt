@@ -41,6 +41,11 @@ import androidx.compose.material.icons.outlined.ToggleOn
 import androidx.compose.material.icons.outlined.Tune
 
 import org.phoenicx.nova.platform.BackHandler
+import org.phoenicx.nova.data.LibProvider
+import org.phoenicx.nova.data.LibraryForm
+import org.phoenicx.nova.data.VirtualFolder
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.AddAPhoto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -126,11 +131,16 @@ import org.phoenicx.nova.ui.theme.NovaType
 private val admin get() = AdminApi(NovaApp.instance.api)
 
 /** Which part of the dashboard was open, kept while you visit other pages */
-internal object DashMemory { var tab = 0 }
+internal object DashMemory {
+    var tab by mutableIntStateOf(0)
+    /** Which of Torvia's parts is open (the menu lists them under Torvia) */
+    var torviaPart by mutableIntStateOf(0)
+}
+
+private val torviaParts = listOf("Overview", "Library & playback", "Search & Add", "Notifications", "Version")
 
 /** For the developer self-test only: pick a Torvia part, and change + save settings like the page does */
 internal object TorviaHook {
-    var part by mutableIntStateOf(-1)
     var setAndSave: ((Map<String, Any?>) -> Unit)? = null
 }
 
@@ -141,8 +151,7 @@ internal object TorviaHook {
  */
 @Composable
 fun DashboardScreen(nav: Navigator) {
-    var tab by rememberSaveable { mutableIntStateOf(DashMemory.tab) }
-    LaunchedEffect(tab) { DashMemory.tab = tab }
+    var tab by DashMemory::tab
     // Torvia only when the server has the plugin; Backups only on Jellyfin 10.11+
     var torvia by remember { mutableStateOf<TorviaAdminInfo?>(null) }
     var torviaReload by remember { mutableIntStateOf(0) }
@@ -152,6 +161,8 @@ fun DashboardScreen(nav: Navigator) {
 
     val sections = buildList {
         add(DashSection(0, "Overview", Icons.Outlined.SpaceDashboard))
+        // Torvia brings the titles in, so it comes first
+        if (torvia != null) add(DashSection(14, "Torvia", Icons.Outlined.AutoAwesome))
         add(DashSection(1, "Watching now", Icons.Outlined.PlayCircleOutline))
         add(DashSection(2, "Users", Icons.Outlined.People))
         add(DashSection(3, "Libraries", Icons.Outlined.VideoLibrary))
@@ -165,7 +176,6 @@ fun DashboardScreen(nav: Navigator) {
         add(DashSection(11, "API keys", Icons.Outlined.Key))
         add(DashSection(12, "Logs", Icons.Outlined.Description))
         if (hasBackups) add(DashSection(13, "Backups", Icons.Outlined.Backup))
-        if (torvia != null) add(DashSection(14, "Torvia", Icons.Outlined.AutoAwesome))
     }
     val shown = sections.firstOrNull { it.id == tab }?.id ?: 0
 
@@ -188,7 +198,12 @@ fun DashboardScreen(nav: Navigator) {
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text("DASHBOARD", style = NovaType.Caption, color = Nova.TextFaint, modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 8.dp))
-                    sections.forEach { sec -> SideItem(sec, shown == sec.id) { tab = sec.id } }
+                    sections.forEach { sec ->
+                        SideItem(sec, shown == sec.id) { tab = sec.id; if (sec.id == 14) DashMemory.torviaPart = 0 }
+                        if (sec.id == 14) torviaParts.forEachIndexed { i, name ->
+                            if (i > 0) SideSubItem(name, shown == 14 && DashMemory.torviaPart == i) { DashMemory.torviaPart = i; tab = 14 }
+                        }
+                    }
                 }
                 Spacer(Modifier.width(20.dp))
                 Box(Modifier.weight(1f).fillMaxHeight()) { DashContent(shown, torvia, { tab = it }) { torviaReload++ } }
@@ -221,6 +236,17 @@ private fun SideItem(sec: DashSection, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** One of Torvia's parts, under Torvia in the menu */
+@Composable
+private fun SideSubItem(name: String, selected: Boolean, onClick: () -> Unit) {
+    FocusSurface(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusedScale = 1.02f, borderWidth = 0.dp, glow = false) { focused ->
+        Text(
+            name, style = NovaType.Label.copy(fontSize = 13.sp), color = if (selected) Nova.Cyan else Nova.TextDim, maxLines = 1,
+            modifier = Modifier.fillMaxWidth().background(if (focused) Color(0x1FFFFFFF) else Color.Transparent).padding(start = 44.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
+        )
+    }
+}
+
 @Composable
 private fun DashContent(id: Int, torvia: TorviaAdminInfo?, go: (Int) -> Unit, reloadTorvia: () -> Unit) {
     when (id) {
@@ -238,7 +264,7 @@ private fun DashContent(id: Int, torvia: TorviaAdminInfo?, go: (Int) -> Unit, re
         12 -> LogsSection()
         13 -> BackupsSection()
         14 -> torvia?.let { TorviaTab(it, reloadTorvia) }
-        else -> OverviewSection(go)
+        else -> OverviewSection(go, torvia != null)
     }
 }
 
@@ -600,23 +626,23 @@ private fun ServerTab() {
 @Composable
 private fun TorviaTab(t: TorviaAdminInfo, reload: () -> Unit) {
     // The same four parts as Torvia's own settings page on the server, plus its version and updates
-    var part by rememberSaveable { mutableIntStateOf(0) }
+    var part by DashMemory::torviaPart
     val st = remember { TorviaEdit() }
     LaunchedEffect(Unit) { st.load() }
-    LaunchedEffect(TorviaHook.part) { if (TorviaHook.part >= 0) part = TorviaHook.part }
     androidx.compose.runtime.DisposableEffect(st) {
         TorviaHook.setAndSave = { m -> m.forEach { (k, v) -> st.set(k, v) }; st.save() }
         onDispose { TorviaHook.setAndSave = null }
     }
     Column(Modifier.fillMaxSize()) {
-        SectionTop("Torvia", "Version ${t.installedVersion ?: "?"} · every Torvia setting, in one place") {
+        SectionTop(if (part == 0 || Lay.phone) "Torvia" else "Torvia · ${torviaParts[part]}", "Version ${t.installedVersion ?: "?"} · every Torvia setting, in one place") {
             if (st.dirty) {
                 Text("Unsaved changes", style = NovaType.Label, color = Nova.Gold)
                 NovaButton("Save settings", Icons.Outlined.Save, primary = true) { st.save() }
             }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Overview", "Library & playback", "Search & Add", "Notifications", "Version").forEachIndexed { i, n ->
+        // On a wide window the side menu lists these under Torvia
+        if (Lay.phone) Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            torviaParts.forEachIndexed { i, n ->
                 SortChip(n, part == i) { part = i }
             }
         }
@@ -1602,7 +1628,7 @@ private class Cfg(val o: org.json.JSONObject, val changed: () -> Unit) {
 // ---------------------------------------------------------------- Overview
 
 @Composable
-private fun OverviewSection(go: (Int) -> Unit) {
+private fun OverviewSection(go: (Int) -> Unit, hasTorvia: Boolean) {
     val scope = rememberCoroutineScope()
     val st = rememberStatus()
     var info by remember { mutableStateOf<org.phoenicx.nova.data.ServerInfo?>(null) }
@@ -1664,6 +1690,7 @@ private fun OverviewSection(go: (Int) -> Unit) {
                             StatTile("Libraries", "$l", Icons.Outlined.VideoLibrary, Modifier.weight(1f)) { go(3) }
                         }
                     }
+                    if (hasTorvia) TorviaCard { DashMemory.torviaPart = it; go(14) }
                     Label("Quick actions")
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         NovaButton("Scan all libraries", Icons.Outlined.Refresh, primary = true) {
@@ -1714,6 +1741,47 @@ private fun OverviewSection(go: (Int) -> Unit) {
     }
 }
 
+/** Torvia on the Overview: the last sync, what it brought in, and the things used most */
+@Composable
+private fun TorviaCard(open: (Int) -> Unit) {
+    val api = remember { org.phoenicx.nova.data.TorviaSettingsApi(NovaApp.instance.api) }
+    val scope = rememberCoroutineScope()
+    val st = rememberStatus()
+    var s by remember { mutableStateOf<org.json.JSONObject?>(null) }
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tick) { while (true) { runCatching { api.status() }.onSuccess { s = it }; delay(if (tick > 0) 6000 else 30_000) } }
+    with(org.phoenicx.nova.data.TorviaSettingsApi) {
+        val last = s?.objOf("last")
+        val finished = last?.str("FinishedUtc")?.ifBlank { null }
+        val good = last?.bool("Ok") == true
+        Label("Torvia")
+        Panel {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.AutoAwesome, null, tint = Nova.Cyan, modifier = Modifier.size(28.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (finished == null) "TorBox library" else "%,d movies · %,d shows · %,d episodes".format(last?.int("Movies") ?: 0, last?.int("Shows") ?: 0, last?.int("Episodes") ?: 0),
+                        style = NovaType.Section, color = Nova.Text,
+                    )
+                    Text(
+                        if (finished == null) "Not synced yet" else (if (good) "Last sync " else "The last sync had a problem · ") + AdminApi.ago(finished) + last?.str("Message").orEmpty().let { if (it.isBlank()) "" else " · $it" },
+                        style = NovaType.Label, color = if (finished != null && !good) Nova.Rose else Nova.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                NovaButton("Sync now", Icons.Outlined.Sync, primary = true, compact = true) {
+                    scope.act(st, "Sync started. New titles show up when it's done.", after = { tick++ }) { api.sync() }
+                }
+                torviaParts.forEachIndexed { i, n -> NovaButton(if (i == 0) "Open Torvia" else n, compact = true) { open(i) } }
+            }
+            StatusLine(st)
+        }
+    }
+}
+
 @Composable
 private fun StatTile(label: String, value: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
     FocusSurface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(18.dp), focusedScale = 1.03f, glow = false) { focused ->
@@ -1747,6 +1815,7 @@ private fun UsersSection() {
         runCatching { full.users() }.onSuccess { users = it; error = null }.onFailure { error = it.message }
         libs = runCatching { full.libraries() }.getOrDefault(libs)
     }
+    LaunchedEffect(DashTest.open) { DashTest.open?.let { if (it.startsWith("user:")) editing = it.removePrefix("user:") } }
     val u = editing?.let { id -> users?.firstOrNull { it.id == id } }
     if (u != null) {
         BackHandler { editing = null }
@@ -1770,13 +1839,7 @@ private fun UsersSection() {
                                 Modifier.fillMaxWidth().background(if (focused) Color(0x26FFFFFF) else Color(0x14FFFFFF)).padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape).background(Nova.AccentBrush), contentAlignment = Alignment.Center) {
-                                    Text(user.name.take(1).uppercase(), style = NovaType.Section, color = Nova.OnFocus)
-                                    if (user.imageTag != null) coil3.compose.AsyncImage(
-                                        "${NovaApp.instance.api.server}/Users/${user.id}/Images/Primary?maxWidth=120&tag=${user.imageTag}", null,
-                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
+                                UserAvatar(user, 44.dp)
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1801,6 +1864,17 @@ private fun UsersSection() {
             adding = false
             scope.act(st, "Added $name. Open them to choose what they may do.", after = { reload++ }) { full.createUser(name, pass) }
         }
+    }
+}
+
+@Composable
+private fun UserAvatar(u: org.phoenicx.nova.data.AdminUser, size: androidx.compose.ui.unit.Dp) {
+    Box(Modifier.size(size).clip(androidx.compose.foundation.shape.CircleShape).background(Nova.AccentBrush), contentAlignment = Alignment.Center) {
+        Text(u.name.take(1).uppercase(), style = if (size > 60.dp) NovaType.Title else NovaType.Section, color = Nova.OnFocus)
+        if (u.imageTag != null) coil3.compose.AsyncImage(
+            "${NovaApp.instance.api.server}/Users/${u.id}/Images/Primary?maxWidth=300&quality=90&tag=${u.imageTag}", null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 
@@ -1841,12 +1915,18 @@ private fun UserEditor(u: org.phoenicx.nova.data.AdminUser, libs: List<org.phoen
     val me = u.id.replace("-", "").equals(NovaApp.instance.api.userId.replace("-", ""), true)
     var policy by remember(u.id) { mutableStateOf(org.json.JSONObject(u.policy.toString())) }
     var v by remember { mutableIntStateOf(0) }
-    val original = remember(u.id) { u.policy.toString() }
+    var original by remember(u.id) { mutableStateOf(u.policy.toString()) }
     fun b(k: String, d: Boolean = false) = policy.optBoolean(k, d)
     fun set(k: String, value: Any) { policy.put(k, value); v++ }
     var name by remember(u.id) { mutableStateOf(u.name) }
     var newPass by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+
+    /** After a new or removed picture: show it here, in the list and (for yourself) at the top of the app */
+    suspend fun pictureChanged() {
+        if (me) runCatching { full.users().firstOrNull { it.id == u.id } }.getOrNull()?.let { NovaApp.instance.api.ownPictureChanged(it.imageTag) }
+        onChanged()
+    }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -1858,6 +1938,28 @@ private fun UserEditor(u: org.phoenicx.nova.data.AdminUser, libs: List<org.phoen
                 StatusLine(st)
                 Label("Profile")
                 Panel {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        UserAvatar(u, 88.dp)
+                        Spacer(Modifier.width(18.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Profile picture", style = NovaType.Section, color = Nova.Text)
+                            Text("A JPG, PNG or WebP from this PC. The middle of the photo is used.", style = NovaType.Label, color = Nova.TextDim)
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                NovaButton(if (u.imageTag == null) "Choose picture" else "Change picture", Icons.Outlined.AddAPhoto, primary = u.imageTag == null, compact = true) {
+                                    val file = org.phoenicx.nova.platform.Os.pickImage("Choose a picture for ${u.name}") ?: return@NovaButton
+                                    scope.act(st, "Picture saved.", after = { pictureChanged() }) {
+                                        val png = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { org.phoenicx.nova.platform.UserPicture.prepare(file) }
+                                        full.setUserPicture(u.id, png)
+                                    }
+                                }
+                                if (u.imageTag != null) NovaButton("Remove picture", Icons.Outlined.DeleteOutline, compact = true) {
+                                    scope.act(st, "Picture removed.", after = { pictureChanged() }) { full.removeUserPicture(u.id) }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
                     Row(verticalAlignment = Alignment.Bottom) {
                         Box(Modifier.weight(1f)) { TextRow("Name", name) { name = it.take(60) } }
                         Spacer(Modifier.width(10.dp))
@@ -1923,7 +2025,7 @@ private fun UserEditor(u: org.phoenicx.nova.data.AdminUser, libs: List<org.phoen
                 val dirty = policy.toString() != original
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     NovaButton(if (dirty) "Save changes" else "Saved", Icons.Outlined.Save, primary = dirty) {
-                        if (dirty) scope.act(st, "Saved.", after = onChanged) { full.savePolicy(u.id, policy) }
+                        if (dirty) scope.act(st, "Saved.", after = { original = policy.toString(); onChanged() }) { full.savePolicy(u.id, policy) }
                     }
                     if (dirty) NovaButton("Undo changes", Icons.AutoMirrored.Outlined.Undo) { policy = org.json.JSONObject(original); v++ }
                     if (!me) NovaButton("Delete user", Icons.Outlined.DeleteOutline) { confirmDelete = true }
@@ -1963,6 +2065,7 @@ private fun LibrariesSection() {
     var error by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<String?>(null) }
     var addPathTo by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<String?>(null) }
@@ -1972,6 +2075,22 @@ private fun LibrariesSection() {
             runCatching { full.libraries() }.onSuccess { libs = it; error = null }.onFailure { if (libs == null) error = it.message }
             delay(if (libs?.any { it.refreshing } == true) 3000 else 15000)
         }
+    }
+    LaunchedEffect(DashTest.open, libs == null) {
+        val o = DashTest.open ?: return@LaunchedEffect
+        if (o == "lib+") { editing = null; adding = true } else if (o.startsWith("lib:")) { adding = false; editing = libs?.firstOrNull { it.name == o.removePrefix("lib:") }?.itemId }
+    }
+    val editLib = editing?.let { id -> libs?.firstOrNull { it.itemId == id } }
+    if (adding || editLib != null) {
+        BackHandler { adding = false; editing = null }
+        // Which settings this Jellyfin version has, seen from the libraries already there
+        val known = libs?.map { l -> l.options.keySet().toSet() }?.filter { it.isNotEmpty() }?.maxByOrNull { it.size }
+        androidx.compose.runtime.key(editLib?.itemId) {
+            LibraryEditor(if (adding) null else editLib, known, onClose = { adding = false; editing = null; reload++ }) { msg ->
+                adding = false; editing = null; st.note = msg to true; reload++
+            }
+        }
+        return
     }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -2018,6 +2137,7 @@ private fun LibrariesSection() {
                             }
                             Spacer(Modifier.height(10.dp))
                             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                NovaButton("Settings", Icons.Outlined.Tune, primary = true, compact = true) { editing = l.itemId }
                                 NovaButton("Scan", Icons.Outlined.Refresh, compact = true) {
                                     scope.act(st, "Scanning ${l.name}…", after = { reload++ }) { full.scanLibrary(l.itemId) }
                                 }
@@ -2030,10 +2150,6 @@ private fun LibrariesSection() {
                     }
                 }
             }
-        }
-        if (adding) AddLibraryDialog(onDismiss = { adding = false }) { name, type, path ->
-            adding = false
-            scope.act(st, "Added $name. The first scan has started.", after = { reload++ }) { full.addLibrary(name, type, path) }
         }
         addPathTo?.let { name ->
             FolderPicker("Add a folder to $name", onDismiss = { addPathTo = null }) { path ->
@@ -2053,49 +2169,363 @@ private fun LibrariesSection() {
                 onDismiss = { removing = null })
         }
         removePath?.let { (name, path) ->
-            ConfirmDialog("Remove this folder from $name?", "$path\\n\\nThe files stay on the disk; they just won't be in the library.", "Remove",
+            ConfirmDialog("Remove this folder from $name?", "$path\n\nThe files stay on the disk; they just won't be in the library.", "Remove",
                 onConfirm = { removePath = null; scope.act(st, "Folder removed.", after = { reload++ }) { full.removeLibraryPath(name, path) } },
                 onDismiss = { removePath = null })
         }
     }
 }
 
+/** Opens parts of the Dashboard for the developer self-test only */
+internal object DashTest {
+    var open by mutableStateOf<String?>(null)
+    var part by mutableIntStateOf(-1)
+}
+
+private data class PickRequest(val title: String, val options: List<Pair<String, String>>, val chosen: List<String>, val many: Boolean, val onPick: (List<String>) -> Unit)
+
+/** A long list to choose from (languages, countries), with a search box */
 @Composable
-private fun AddLibraryDialog(onDismiss: () -> Unit, onAdd: (String, String, String) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var type by remember { mutableStateOf("movies") }
-    var path by remember { mutableStateOf("") }
-    var picking by remember { mutableStateOf(false) }
-    if (picking) {
-        FolderPicker("Choose the folder", onDismiss = { picking = false }) { path = it; picking = false }
-        return
-    }
+private fun PickDialog(r: PickRequest, onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var chosen by remember { mutableStateOf(r.chosen) }
+    val req = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(100); runCatching { req.requestFocus() } }
     BackHandler { onDismiss() }
+    val list = remember(query) {
+        r.options.filter { it.second.contains(query.trim(), true) || it.first.equals(query.trim(), true) }
+            .sortedByDescending { it.first in r.chosen }
+    }
     DialogFrame(onDismiss) {
-        Text("Add a library", style = NovaType.Title, color = Nova.Text)
-        Spacer(Modifier.height(14.dp))
-        NovaTextField(name, { name = it.take(60) }, "Name", placeholder = "Movies")
+        Text(r.title, style = NovaType.Title, color = Nova.Text)
         Spacer(Modifier.height(12.dp))
-        Text("KIND", style = NovaType.Caption, color = Nova.TextFaint)
-        Spacer(Modifier.height(6.dp))
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("movies", "tvshows", "music", "musicvideos", "homevideos", "books", "mixed").forEach { t ->
-                SortChip(libraryType(if (t == "mixed") null else t), type == t) { type = t }
+        NovaTextField(query, { query = it }, "Search", focusRequester = req, imeAction = ImeAction.Done)
+        Spacer(Modifier.height(10.dp))
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(list) { (value, label) ->
+                val on = value in chosen
+                FocusSurface(
+                    onClick = {
+                        if (r.many) chosen = if (on) chosen - value else chosen + value
+                        else { r.onPick(listOf(value)); onDismiss() }
+                    },
+                    modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), focusedScale = 1f, borderWidth = 0.dp, glow = false,
+                ) { f ->
+                    Row(Modifier.fillMaxWidth().background(if (f) Color(0x22FFFFFF) else Color(0x0FFFFFFF)).padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, style = NovaType.Label, color = if (on) Nova.Cyan else Nova.Text, modifier = Modifier.weight(1f), maxLines = 1)
+                        if (on) Icon(Icons.Outlined.Check, null, tint = Nova.Cyan, modifier = Modifier.size(18.dp))
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Box(Modifier.weight(1f)) { NovaTextField(path, { path = it }, "Folder on the server", placeholder = "/media/movies") }
-            Spacer(Modifier.width(10.dp))
-            NovaButton("Browse", Icons.Outlined.FolderOpen) { picking = true }
-        }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(16.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            NovaButton("Add", Icons.Outlined.Add, primary = true) {
-                if (name.isNotBlank() && path.isNotBlank()) onAdd(name, if (type == "mixed") "" else type, path.trim())
-            }
+            if (r.many) NovaButton("Use these (${chosen.size})", Icons.Outlined.Check, primary = true) { r.onPick(chosen); onDismiss() }
             NovaButton("Cancel", onClick = onDismiss)
         }
+    }
+}
+
+/** A setting that opens a list to choose from */
+@Composable
+private fun PickRow(title: String, desc: String, value: String, onClick: () -> Unit) {
+    FocusSurface(onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), focusedScale = 1.01f, borderWidth = 0.dp, glow = false) { focused ->
+        Row(Modifier.fillMaxWidth().background(if (focused) Color(0x22FFFFFF) else Color(0x0FFFFFFF)).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = NovaType.Button, color = Nova.Text)
+                if (desc.isNotBlank()) Text(desc, style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextDim)
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(value, style = NovaType.Button, color = Nova.Cyan, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
+            Icon(Icons.Outlined.ChevronRight, null, tint = Nova.TextDim)
+        }
+    }
+}
+
+/** Sources in order of priority: a switch for each, and arrows to move one up or down */
+@Composable
+private fun ProviderList(title: String, desc: String, list: List<LibProvider>, onToggle: ((String) -> Unit)?, onMove: ((String, Int) -> Unit)?) {
+    if (list.isEmpty()) return
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x0FFFFFFF)).padding(horizontal = 14.dp, vertical = 11.dp)) {
+        Text(title, style = NovaType.Button, color = Nova.Text)
+        if (desc.isNotBlank()) Text(desc, style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextDim)
+        Spacer(Modifier.height(6.dp))
+        list.forEachIndexed { i, p ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (onMove != null && list.size > 1) Text("${i + 1}", style = NovaType.Label, color = Nova.TextFaint, modifier = Modifier.width(22.dp))
+                Text(p.name, style = NovaType.Label, color = if (p.on) Nova.Text else Nova.TextFaint, modifier = Modifier.weight(1f).padding(vertical = 9.dp))
+                if (onMove != null && list.size > 1) {
+                    if (i > 0) SmallIconButton(Icons.Outlined.ArrowUpward) { onMove(p.name, -1) }
+                    if (i < list.lastIndex) SmallIconButton(Icons.Outlined.ArrowDownward) { onMove(p.name, 1) }
+                    Spacer(Modifier.width(8.dp))
+                }
+                if (onToggle != null) FocusSurface(onClick = { onToggle(p.name) }, shape = RoundedCornerShape(13.dp), focusedScale = 1.06f, borderWidth = 0.dp, glow = false) { Switch(p.on) }
+            }
+        }
+    }
+}
+
+private fun titleKind(t: String) = when (t) {
+    "Movie" -> "Movies"; "Series" -> "Shows"; "Season" -> "Seasons"; "Episode" -> "Episodes"
+    "MusicArtist" -> "Artists"; "MusicAlbum" -> "Albums"; "Audio" -> "Songs"; "MusicVideo" -> "Music videos"
+    "Book" -> "Books"; "AudioBook" -> "Audiobooks"; "BoxSet" -> "Collections"; "Video" -> "Videos"; "Photo" -> "Photos"; "PhotoAlbum" -> "Photo albums"
+    else -> t
+}
+
+private fun pictureKind(k: String) = when (k) {
+    "Primary" -> "Poster"; "Art" -> "Clear art"; "Thumb" -> "Thumbnail"; "BoxRear" -> "Back of the box"; "Disc" -> "Disc"
+    else -> k
+}
+
+/**
+ * One library with every setting Jellyfin has for it, arranged in a few parts.
+ * [existing] null = adding a new one (name, kind and folders first).
+ */
+@Composable
+private fun LibraryEditor(existing: VirtualFolder?, known: Set<String>?, onClose: () -> Unit, onSaved: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val st = rememberStatus()
+    var name by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(if (existing == null) "movies" else existing.type.orEmpty()) }
+    var folders by remember { mutableStateOf<List<String>>(emptyList()) }
+    var picking by remember { mutableStateOf(false) }
+    var form by remember { mutableStateOf<LibraryForm?>(null) }
+    var choicesError by remember { mutableStateOf<String?>(null) }
+    var languages by remember { mutableStateOf<List<org.phoenicx.nova.data.ServerLanguage>>(emptyList()) }
+    var countries by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    var pick by remember { mutableStateOf<PickRequest?>(null) }
+    var part by remember { mutableIntStateOf(0) }
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(DashTest.part) { if (DashTest.part >= 0) part = DashTest.part }
+    LaunchedEffect(Unit) {
+        languages = runCatching { full.languages() }.getOrDefault(emptyList())
+        countries = runCatching { full.countries() }.getOrDefault(emptyList())
+    }
+    LaunchedEffect(type, reload) {
+        val offered = runCatching { full.libraryChoices(type, existing == null) }
+        choicesError = offered.exceptionOrNull()?.message
+        val now = if (existing == null) LibraryForm.startNew(form?.options)
+        else org.json.JSONObject((runCatching { full.libraries().firstOrNull { it.itemId == existing.itemId } }.getOrNull() ?: existing).options.toString())
+        form = LibraryForm(now, offered.getOrDefault(org.json.JSONObject()), known)
+    }
+
+    val video = type in listOf("", "movies", "tvshows", "musicvideos", "homevideos")
+    val subs = type in listOf("", "movies", "tvshows", "musicvideos")
+    val parts = buildList {
+        add(0 to "General"); add(1 to "Details"); add(2 to "Pictures")
+        if (subs) add(3 to "Subtitles")
+        if (video) add(4 to "Previews & intros")
+        if (type == "music") add(5 to "Music")
+    }
+    val shown = parts.firstOrNull { it.first == part }?.first ?: 0
+
+    fun save() {
+        val f = form ?: return
+        if (existing == null) {
+            when {
+                name.isBlank() -> { st.note = "Give the library a name first." to false; part = 0 }
+                folders.isEmpty() -> { st.note = "Add at least one folder first." to false; part = 0 }
+                else -> scope.act(st, null, after = { onSaved("Added $name. The first scan has started.") }) { full.addLibrary(name, type, folders, f.options) }
+            }
+        } else if (f.dirty) scope.act(st, "Saved. New titles use these settings; for titles already there, use \"Refresh all details & pictures\".", after = { reload++ }) {
+            full.saveLibraryOptions(existing.itemId, f.options)
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            SectionTop(existing?.name ?: "Add a library", if (existing == null) "Name, kind and folder are enough. Everything else is optional." else "${libraryType(existing.type)} · every setting of this library") {
+                NovaButton("Back to libraries", Icons.AutoMirrored.Outlined.ArrowBack) { onClose() }
+                if (existing == null) NovaButton("Add library", Icons.Outlined.Add, primary = true) { save() }
+                else if (form?.dirty == true) NovaButton("Save changes", Icons.Outlined.Save, primary = true) { save() }
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                parts.forEach { (id, label) -> SortChip(label, shown == id) { part = id } }
+            }
+            StatusLine(st)
+            val f = form
+            if (f == null) { Box(Modifier.size(56.dp)) { NovaLoader() }; return@Column }
+            androidx.compose.runtime.key(shown) {
+                SectionBody {
+                    if (choicesError != null && shown != 0) Note("Couldn't read which downloaders the server has: $choicesError", false)
+                    when (shown) {
+                        0 -> {
+                            if (existing == null) {
+                                Label("The library")
+                                Panel {
+                                    NovaTextField(name, { name = it.take(60) }, "Name", placeholder = "Movies", imeAction = ImeAction.Done)
+                                    Spacer(Modifier.height(12.dp))
+                                    ChoiceRow("Kind", "", listOf("movies", "tvshows", "music", "musicvideos", "homevideos", "books", "").map { it to libraryType(it) }, type) { type = it }
+                                    Spacer(Modifier.height(12.dp))
+                                    Text("FOLDERS ON THE SERVER", style = NovaType.Caption, color = Nova.TextFaint)
+                                    folders.forEach { p ->
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Outlined.Folder, null, tint = Nova.Cyan, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(p, style = NovaType.Label, color = Nova.Text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            SmallIconButton(Icons.Outlined.Close) { folders = folders - p }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    NovaButton(if (folders.isEmpty()) "Choose a folder" else "Add another folder", Icons.Outlined.CreateNewFolder, compact = true) { picking = true }
+                                }
+                            }
+                            Label("General")
+                            LibraryGeneral(f, type, languages, countries) { pick = it }
+                        }
+                        1 -> LibraryDetails(f)
+                        2 -> LibraryPictures(f)
+                        3 -> LibrarySubtitles(f, languages) { pick = it }
+                        4 -> LibraryPreviews(f)
+                        5 -> LibraryMusic(f)
+                    }
+                    if (existing != null && f.dirty) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        NovaButton("Save changes", Icons.Outlined.Save, primary = true) { save() }
+                        NovaButton("Undo changes", Icons.AutoMirrored.Outlined.Undo) { st.note = null; reload++ }
+                    }
+                }
+            }
+        }
+        if (picking) FolderPicker("Choose the folder", onDismiss = { picking = false }) { p -> picking = false; if (p !in folders) folders = folders + p }
+        pick?.let { r -> PickDialog(r) { pick = null } }
+    }
+}
+
+@Composable
+private fun OptionToggle(f: LibraryForm, key: String, title: String, desc: String) {
+    if (f.has(key)) ToggleRow(title, desc, f.bool(key)) { f.set(key, it) }
+}
+
+@Composable
+private fun LibraryGeneral(
+    f: LibraryForm, type: String, languages: List<org.phoenicx.nova.data.ServerLanguage>, countries: List<Pair<String, String>>, ask: (PickRequest) -> Unit,
+) {
+    val lang = f.str("PreferredMetadataLanguage")
+    val country = f.str("MetadataCountryCode")
+    PickRow("Language for titles and descriptions", "Which language details are downloaded in", languages.firstOrNull { it.two == lang }?.name ?: lang.ifBlank { "Server default" }) {
+        ask(PickRequest("Language", listOf("" to "Server default") + languages.filter { it.two.isNotBlank() }.map { it.two to it.name }, listOf(lang), false) { f.set("PreferredMetadataLanguage", it.first()) })
+    }
+    PickRow("Country", "Used for age ratings and release dates", countries.firstOrNull { it.first == country }?.second ?: country.ifBlank { "Server default" }) {
+        ask(PickRequest("Country", listOf("" to "Server default") + countries, listOf(country), false) { f.set("MetadataCountryCode", it.first()) })
+    }
+    val days = f.int("AutomaticRefreshIntervalDays")
+    ChoiceRow(
+        "Refresh details from the internet", "How often titles already in the library are looked up again",
+        (listOf(0, 30, 60, 90) + days).distinct().sorted().map { "$it" to if (it == 0) "Never" else "Every $it days" }, "$days",
+    ) { f.set("AutomaticRefreshIntervalDays", it.toInt()) }
+    OptionToggle(f, "Enabled", "Library on", "Off hides this library from everyone without removing it")
+    OptionToggle(f, "EnableRealtimeMonitor", "Notice new files right away", "Changes in the folders are picked up at once, on drives that support it")
+    if (type == "movies" || type == "") OptionToggle(f, "AutomaticallyAddToCollection", "Make collections by itself", "When at least 2 movies belong to the same collection, they're put together")
+    if (type == "tvshows") {
+        OptionToggle(f, "EnableAutomaticSeriesGrouping", "Join a show spread over several folders", "It then appears as one show")
+        NovaTextField(f.str("SeasonZeroDisplayName"), { f.set("SeasonZeroDisplayName", it) }, "Name for season 0", placeholder = "Specials", imeAction = ImeAction.Done)
+    }
+    if (type == "homevideos") OptionToggle(f, "EnablePhotos", "Show photos", "Pictures are shown next to the videos")
+    if (type != "books" && type != "music" && type != "boxsets" && type != "playlists") {
+        OptionToggle(f, "EnableEmbeddedTitles", "Use the title inside the file", "Instead of the file name, when nothing is found online")
+        if (f.bool("EnableEmbeddedTitles")) OptionToggle(f, "EnableEmbeddedExtrasTitles", "Also for extras", "Trailers and extras often carry the movie's own title")
+    }
+    if (type == "tvshows") OptionToggle(f, "EnableEmbeddedEpisodeInfos", "Use the episode numbers inside the file", "Instead of the file name, when the file has them")
+}
+
+@Composable
+private fun LibraryDetails(f: LibraryForm) {
+    Text("Switch sources on or off, and put the best one first. The ones below only fill in what's missing.", style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.padding(start = 4.dp))
+    f.types.forEach { t ->
+        val l = f.typeProviders(t, "MetadataFetchers", "MetadataFetcherOrder")
+        ProviderList("${titleKind(t)}: where details come from", "", l, { f.toggleType(t, "MetadataFetchers", it) }) { n, by -> f.moveType(t, "MetadataFetcherOrder", l.map { it.name }, n, by) }
+    }
+    val readers = f.readers()
+    if (readers.size > 1) ProviderList("Details saved next to the files", "Which kind of file is read first", readers.map { LibProvider(it, true) }, null) { n, by -> f.move(readers, n, by, "LocalMetadataReaderOrder") }
+    ProviderList("Save details next to the files", "The file formats to write (for example NFO for Kodi)", f.savers(), { f.toggleSaver(it) }, null)
+    f.types.forEach { t ->
+        val l = f.typeProviders(t, "SimilarItemProviders", "SimilarItemProviderOrder")
+        ProviderList("${titleKind(t)}: where \"More like this\" comes from", "", l, { f.toggleType(t, "SimilarItemProviders", it) }) { n, by -> f.moveType(t, "SimilarItemProviderOrder", l.map { it.name }, n, by) }
+    }
+}
+
+@Composable
+private fun LibraryPictures(f: LibraryForm) {
+    OptionToggle(f, "SaveLocalMetadata", "Save pictures next to the files", "Posters and backgrounds are kept in your media folders")
+    f.types.forEach { t ->
+        val l = f.typeProviders(t, "ImageFetchers", "ImageFetcherOrder")
+        if (l.isEmpty()) return@forEach
+        ProviderList("${titleKind(t)}: where pictures come from", "The first one is tried first", l, { f.toggleType(t, "ImageFetchers", it) }) { n, by -> f.moveType(t, "ImageFetcherOrder", l.map { it.name }, n, by) }
+        val kinds = f.pictureKinds(t)
+        if (kinds.size > 1 || (kinds.size == 1 && kinds[0] != "Primary")) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x0FFFFFFF)).padding(horizontal = 14.dp, vertical = 11.dp)) {
+                Text("${titleKind(t)}: which pictures to download", style = NovaType.Button, color = Nova.Text)
+                Spacer(Modifier.height(8.dp))
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    kinds.filter { it != "Backdrop" }.forEach { k ->
+                        val on = f.picture(t, k).first > 0
+                        SortChip((if (on) "✓ " else "") + pictureKind(k), on) { f.setPicture(t, k, if (on) 0 else 1, 0) }
+                    }
+                }
+                if ("Backdrop" in kinds) {
+                    val (count, width) = f.picture(t, "Backdrop")
+                    Spacer(Modifier.height(8.dp))
+                    NumberRow("Background pictures", "How many for each title", count, 1, 0, 30, show = { if (it == 0) "None" else "$it" }) { f.setPicture(t, "Backdrop", it, width) }
+                    if (count > 0) { Spacer(Modifier.height(6.dp)); NumberRow("Smallest background width", "Smaller ones are skipped", width, 160, 0, 3840, show = { if (it == 0) "Any" else "$it px" }) { f.setPicture(t, "Backdrop", count, it) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibrarySubtitles(f: LibraryForm, languages: List<org.phoenicx.nova.data.ServerLanguage>, ask: (PickRequest) -> Unit) {
+    if (f.has("AllowEmbeddedSubtitles")) ChoiceRow(
+        "Subtitles inside the video file", "Which kinds may be used. A change needs a full refresh of the library.",
+        listOf("AllowAll" to "All", "AllowText" to "Text only", "AllowImage" to "Pictures only", "AllowNone" to "None"),
+        f.str("AllowEmbeddedSubtitles").ifBlank { "AllowAll" },
+    ) { f.set("AllowEmbeddedSubtitles", it) }
+    val subs = f.providers("SubtitleFetchers", "DisabledSubtitleFetchers", "SubtitleFetcherOrder")
+    Label("Download subtitles by itself")
+    if (subs.isEmpty()) {
+        Note("The server has no subtitle downloader. Install one (for example Open Subtitles) under Plugins, then come back here.", true)
+        return
+    }
+    val chosen = f.list("SubtitleDownloadLanguages")
+    PickRow("Languages to download", "Nothing is downloaded until you choose one", if (chosen.isEmpty()) "None" else chosen.joinToString(", ") { c -> languages.firstOrNull { it.three == c }?.name ?: c }) {
+        ask(PickRequest("Subtitle languages", languages.filter { it.three.isNotBlank() }.map { it.three to it.name }, chosen, true) { f.set("SubtitleDownloadLanguages", it) })
+    }
+    ProviderList("Where subtitles come from", "The first one is tried first", subs, { f.toggle(it, "DisabledSubtitleFetchers") }) { n, by -> f.move(subs.map { it.name }, n, by, "SubtitleFetcherOrder") }
+    OptionToggle(f, "RequirePerfectSubtitleMatch", "Only a perfect match", "Subtitles made for exactly this file. Off finds more, but some may be out of time.")
+    OptionToggle(f, "SkipSubtitlesIfAudioTrackMatches", "Skip when the sound is already in that language", "Off = every video gets subtitles")
+    OptionToggle(f, "SkipSubtitlesIfEmbeddedSubtitlesPresent", "Skip when the file already has subtitles", "")
+    OptionToggle(f, "SaveSubtitlesWithMedia", "Save subtitles next to the files", "Off = kept in the server's own folder")
+}
+
+@Composable
+private fun LibraryPreviews(f: LibraryForm) {
+    if (f.has("EnableTrickplayImageExtraction")) {
+        Label("Preview pictures on the seek bar (trickplay)")
+        OptionToggle(f, "EnableTrickplayImageExtraction", "Make preview pictures", "Small pictures while you drag the seek bar. Making them takes the server time and space.")
+        if (f.bool("EnableTrickplayImageExtraction")) OptionToggle(f, "ExtractTrickplayImagesDuringLibraryScan", "Make them during the scan", "Off = made later by the scheduled task")
+        OptionToggle(f, "SaveTrickplayWithMedia", "Save them next to the files", "Easier when you move your media")
+    }
+    Label("Chapter pictures")
+    OptionToggle(f, "EnableChapterImageExtraction", "Make a picture for each chapter", "For choosing a scene. Can be slow and take several GB.")
+    if (f.bool("EnableChapterImageExtraction")) OptionToggle(f, "ExtractChapterImagesDuringLibraryScan", "Make them during the scan", "Off = made at night by the scheduled task")
+    val seg = f.providers("MediaSegmentProviders", "DisabledMediaSegmentProviders", "MediaSegmentProviderOrder")
+    if (seg.isNotEmpty()) {
+        Label("Intros and credits")
+        ProviderList("Where intro and credits times come from", "For the Skip intro button", seg, { f.toggle(it, "DisabledMediaSegmentProviders") }) { n, by -> f.move(seg.map { it.name }, n, by, "MediaSegmentProviderOrder") }
+    }
+}
+
+@Composable
+private fun LibraryMusic(f: LibraryForm) {
+    OptionToggle(f, "EnableLUFSScan", "Measure loudness", "So songs play equally loud. Makes scans longer.")
+    val lyr = f.providers("LyricFetchers", "DisabledLyricFetchers", "LyricFetcherOrder")
+    ProviderList("Where lyrics come from", "The first one is tried first", lyr, { f.toggle(it, "DisabledLyricFetchers") }) { n, by -> f.move(lyr.map { it.name }, n, by, "LyricFetcherOrder") }
+    OptionToggle(f, "SaveLyricsWithMedia", "Save lyrics next to the songs", "")
+    OptionToggle(f, "PreferNonstandardArtistsTag", "Prefer the ARTISTS tag", "Instead of ARTIST, when a file has both")
+    OptionToggle(f, "UseCustomTagDelimiters", "Split artists and genres at your own characters", "")
+    if (f.has("UseCustomTagDelimiters") && f.bool("UseCustomTagDelimiters")) {
+        NovaTextField(f.list("CustomTagDelimiters").joinToString(""), { t -> f.set("CustomTagDelimiters", t.map { it.toString() }.distinct()) }, "Characters to split at", imeAction = ImeAction.Done)
+        LongTextRow("Never split these (one on each line)", f.list("DelimiterWhitelist").joinToString("\n"), mono = false) { t -> f.set("DelimiterWhitelist", t.split('\n')) }
     }
 }
 

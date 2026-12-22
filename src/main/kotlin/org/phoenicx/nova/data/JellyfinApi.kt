@@ -117,6 +117,17 @@ class JellyfinApi(private val prefs: Prefs) {
         onceHttp.newCall(req).execute().use { resp -> resp.code to (resp.body?.string() ?: "") }
     }
 
+    /** Sends a body that isn't JSON (a profile picture) */
+    suspend fun rawBytes(method: String, path: String, contentType: String, body: ByteArray): Pair<Int, String> = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url(server + path)
+            .header("Authorization", authHeader())
+            .header("X-Emby-Authorization", authHeader())
+            .method(method, body.toRequestBody(contentType.toMediaType()))
+            .build()
+        onceHttp.newCall(req).execute().use { resp -> resp.code to (resp.body?.string() ?: "") }
+    }
+
     /**
      * For calls that must reach the server exactly once (Torvia "Add"): long waits allowed,
      * and OkHttp never sends the request a second time by itself.
@@ -266,7 +277,19 @@ class JellyfinApi(private val prefs: Prefs) {
             "&SortBy=ProductionYear,PremiereDate,SortName&SortOrder=Descending&Fields=$fields$imgParams"
     )
 
-    fun userImage(): String = "$server/Users/$userId/Images/Primary?maxWidth=120&quality=90"
+    /** Goes up when your own picture changes, so every place that shows it loads the new one */
+    private val ownPicture = androidx.compose.runtime.mutableIntStateOf(0)
+
+    fun ownPictureChanged(tag: String?) {
+        prefs.userImageTag = tag
+        prefs.saveCurrentAsProfile()
+        ownPicture.intValue++
+    }
+
+    fun userImage(): String {
+        ownPicture.intValue
+        return "$server/Users/$userId/Images/Primary?maxWidth=120&quality=90&tag=${prefs.userImageTag ?: "none"}"
+    }
 
     // ---------- Browse ----------
 
