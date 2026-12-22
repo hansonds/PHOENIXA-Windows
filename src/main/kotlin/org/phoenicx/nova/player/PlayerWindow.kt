@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.isAltPressed
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.phoenicx.nova.NovaApp
 import org.phoenicx.nova.data.PlaySelection
 import org.phoenicx.nova.platform.AppLifecycle
@@ -214,7 +216,7 @@ object PlayerHost {
         // moment (the first time), so that happens in the background and the film starts when it's ready.
         waiting = r
         Thread({
-            val factory = Vlc.factory()
+            val factory = Vlc.factory(sharper = canSharpen(r))
             SwingUtilities.invokeLater {
                 val req = waiting
                 if (controller !== c || req == null) return@invokeLater   // left again already
@@ -233,6 +235,19 @@ object PlayerHost {
                 startIn(c, req)
             }
         }, "start-player").start()
+    }
+
+    /** "Sharper picture" is on and helps this film: HD or smaller, and not HDR (its colours must stay as they are) */
+    private fun canSharpen(r: Request): Boolean {
+        if (!NovaApp.instance.prefs.sharperPicture || r.local) return false
+        return runCatching {
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(3_000) {
+                    val v = NovaApp.instance.api.item(r.itemId).streams.firstOrNull { it.type == "Video" }
+                    v != null && v.height in 1..1200 && v.width <= 2000 && v.hdrLabel == null
+                }
+            } ?: false
+        }.getOrDefault(false)
     }
 
     /** What to play as soon as libVLC is ready */
@@ -375,8 +390,18 @@ object PlayerHost {
         isOpen = false
         mainWindow?.toFront()
         // Home and the title page refresh (like coming back from Android's player screen)
-        javax.swing.Timer(400) { AppLifecycle.resumed() }.apply { isRepeats = false; start() }
+        // (once the server knows where the film was left, so Continue watching is right)
+        pagesScope.launch {
+            delay(300)
+            WatchSaver.await(4_000)
+            if (!isOpen) AppLifecycle.resumed()
+        }
     }
+
+    private val pagesScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main + kotlinx.coroutines.SupervisorJob())
+
+    /** Windows is signing out or shutting down with a film still open */
+    fun saveAtExit() { controller?.saveStopped() }
 
     /** Asked to close everything (PHOENIXA is quitting) */
     fun shutdown() {

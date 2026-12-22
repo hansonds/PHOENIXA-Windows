@@ -114,6 +114,11 @@ class Prefs {
         get() = sp.getInt("volume", 100)
         set(v) = sp.edit().putInt("volume", v).apply()
 
+    /** Windows: upscale HD films with the graphics card's own AI upscaling */
+    var sharperPicture: Boolean
+        get() = sp.getBoolean("sharperPicture", false)
+        set(v) = sp.edit().putBoolean("sharperPicture", v).apply()
+
     var theme: Int
         get() = sp.getInt("theme", 1) // 1 = Phoenix Ember
         set(v) = sp.edit().putInt("theme", v).apply()

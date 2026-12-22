@@ -54,10 +54,43 @@ jobs:
           Copy-Item (Get-ChildItem build\compose\binaries\main\exe\*.exe | Select-Object -First 1).FullName "PHOENIXA-Windows-Setup.exe"
           Get-ChildItem PHOENIXA-Windows* | Format-Table Name, Length
 
+      # Short clips of every kind of video and sound, to check that the bundled libVLC plays them
+      - name: Make test clips
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile "$env:RUNNER_TEMP\ff.zip"
+          Expand-Archive "$env:RUNNER_TEMP\ff.zip" "$env:RUNNER_TEMP\ff"
+          $ff = (Get-ChildItem "$env:RUNNER_TEMP\ff" -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName
+          $out = "$env:RUNNER_TEMP\clips"; New-Item -ItemType Directory -Force $out | Out-Null
+          $hdr = "-color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc"
+          $clips = [ordered]@{
+            "h264-aac.mp4"            = "-c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac"
+            "h264-10bit-flac24.mkv"   = "-c:v libx264 -preset ultrafast -pix_fmt yuv420p10le -c:a flac -sample_fmt s32"
+            "hevc-ac3-5.1.mkv"        = "-c:v libx265 -preset ultrafast -pix_fmt yuv420p -c:a ac3 -ac 6"
+            "hevc-hdr10-eac3-5.1.mkv" = "-c:v libx265 -preset ultrafast -pix_fmt yuv420p10le $hdr -c:a eac3 -ac 6"
+            "hevc-hdr10-truehd.mkv"   = "-c:v libx265 -preset ultrafast -pix_fmt yuv420p10le $hdr -c:a truehd -ac 6 -strict -2"
+            "h264-dts-5.1.mkv"        = "-c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a dca -ac 6 -strict -2"
+            "av1-opus.webm"           = "-c:v libsvtav1 -preset 12 -pix_fmt yuv420p -c:a libopus"
+            "av1-10bit-opus-5.1.mkv"  = "-c:v libsvtav1 -preset 12 -pix_fmt yuv420p10le -c:a libopus -ac 6"
+            "vp9-vorbis.webm"         = "-c:v libvpx-vp9 -deadline realtime -cpu-used 8 -c:a libvorbis"
+            "vp8-vorbis.webm"         = "-c:v libvpx -deadline realtime -cpu-used 8 -c:a libvorbis"
+            "mpeg2-mp2.ts"            = "-c:v mpeg2video -b:v 5M -flags +ilme+ildct -c:a mp2"
+            "mpeg4-mp3.avi"           = "-c:v mpeg4 -b:v 3M -c:a libmp3lame"
+            "wmv2-wma.wmv"            = "-c:v wmv2 -b:v 3M -c:a wmav2"
+            "h264-pcm24.mov"          = "-c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a pcm_s24le"
+            "h264-alac-44khz.mp4"     = "-c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a alac -ar 44100"
+          }
+          foreach ($n in $clips.Keys) {
+            $a = "-v error -y -f lavfi -i testsrc2=s=1280x720:r=24 -f lavfi -i sine=440:r=48000 -t 8 $($clips[$n]) $out\$n"
+            & $ff ($a -split ' ')
+          }
+          Get-ChildItem $out | Format-Table Name, Length
+
       # ---------- Test: the packaged app (its own Java and libVLC) against a public Jellyfin demo server ----------
       - name: Self-test (sign in, every page, playback)
         continue-on-error: true
-        timeout-minutes: 12
+        timeout-minutes: 18
         shell: pwsh
         # Optional repository secrets to test against your own server (otherwise Jellyfin's public demo server)
         env:
@@ -73,9 +106,17 @@ jobs:
           Get-ChildItem "$app" | Format-Table Name
           $env:PHOENIXA_SELFTEST = "1"
           $env:PHX_LOG = "$env:RUNNER_TEMP\selftest.txt"
+          $env:PHX_CLIPS = "$env:RUNNER_TEMP\clips"
           $p = Start-Process -FilePath "$app\PHOENIXA.exe" -PassThru
-          if (-not $p.WaitForExit(600000)) { "Timed out"; $p.Kill() }
+          if (-not $p.WaitForExit(840000)) { "Timed out"; $p.Kill() }
           "Exit code: " + $p.ExitCode
+          if (Test-Path $env:PHX_LOG) { Get-Content $env:PHX_LOG } else { "No self-test log" }
+          # Start again: did closing the window with a film open save the place?
+          $env:PHOENIXA_SELFTEST = "after-close"
+          $env:PHX_POS = "$env:PHX_LOG.pos"
+          $env:PHX_LOG = "$env:RUNNER_TEMP\selftest-after.txt"
+          $p = Start-Process -FilePath "$app\PHOENIXA.exe" -PassThru
+          if (-not $p.WaitForExit(60000)) { "Timed out"; $p.Kill() }
           if (Test-Path $env:PHX_LOG) { Get-Content $env:PHX_LOG } else { "No self-test log" }
           $crash = "$env:APPDATA\PHOENIXA\last_crash.txt"
           if (Test-Path $crash) { "CRASH:"; Get-Content $crash }

@@ -32,6 +32,7 @@ class NovaApp private constructor() {
         Thread { runCatching { org.phoenicx.nova.player.DeviceProfile.get(false) } }.start()
         // Get the video player ready in the background, so the first film starts quicker
         Thread({ runCatching { org.phoenicx.nova.player.Vlc.factory() } }, "vlc-warm-up").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+        org.phoenicx.nova.player.WatchSaver.installAtExit()
         // Carry on with downloads that were waiting
         runCatching { org.phoenicx.nova.download.Downloads.resumePending() }
     }

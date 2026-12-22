@@ -136,6 +136,12 @@ fun SettingsScreen(nav: Navigator, onSignOut: () -> Unit) {
                 bitrateIdx = (bitrateIdx + 1) % bitrates.size
                 prefs.maxBitrateMbps = bitrates[bitrateIdx]
             }
+            var sharper by remember { mutableStateOf(prefs.sharperPicture) }
+            SettingRow(
+                "Sharper picture",
+                "HD films on a bigger screen, with the graphics card's AI upscaling (RTX, newer AMD and Intel). Uses more power. 4K and HDR films stay as they are",
+                if (sharper) "On" else "Off",
+            ) { sharper = !sharper; prefs.sharperPicture = sharper }
             SettingRow("Auto-play next episode", "Start the next episode when one ends", if (autoNext) "On" else "Off") {
                 autoNext = !autoNext; prefs.autoPlayNext = autoNext
             }

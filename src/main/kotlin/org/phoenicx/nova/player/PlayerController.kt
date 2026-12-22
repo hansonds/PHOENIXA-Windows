@@ -201,7 +201,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     }
 
     private fun onError() {
-        val pos = (player?.status()?.time() ?: 0L).takeIf { it > 0 } ?: lastPos
+        val pos = where()
         if (offline) {
             lastErrors += "Download: the file couldn't be played"
             error = lastErrors.joinToString("\n")
@@ -235,7 +235,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
      */
     private fun networkTrouble(reason: String) {
         val id = currentId ?: return
-        val pos = (player?.status()?.time() ?: 0L).takeIf { it > 0 } ?: lastPos
+        val pos = where()
         if (netRetries >= maxRetries) {
             reconnecting = false
             lastErrors += reason
@@ -307,6 +307,10 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     ) {
         // While switching videos, don't save progress (it could land on the wrong episode)
         progressJob?.cancel()
+        val leaving = loadedId?.takeIf { it != itemId && !offline }
+        if (leaving != null && currentId == leaving) previousPos = where()
+        val leavingSource = source
+        pendingSeek = null
         offline = false   // streaming from the server (a download goes through loadLocal)
         currentId = itemId
         lastPos = startTicks / 10_000
@@ -320,11 +324,9 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         buffering = true
         scope.launch {
             try {
-                val prev = source
-                val prevItem = item
-                if (prev != null && prevItem != null && prevItem.id != itemId && loadedId == prevItem.id) {
-                    val ticks = (player?.status()?.time() ?: 0L) * 10_000
-                    scope.launch { api.reportStopped(prevItem.id, prev, ticks) }
+                if (leaving != null && leavingSource != null && loadedId == leaving) {
+                    WatchSaver.stopped(leaving, leavingSource, previousPos)
+                    loadedId = null; source = null
                 }
                 // Ask the server for the item and the stream at the same time (faster start)
                 val itemD = scope.async { api.item(itemId) }
@@ -420,13 +422,35 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         }
     }
 
+    /** The previous title's place, kept while the next one is being loaded */
+    private var previousPos = 0L
+
+    /**
+     * Where the film really is. libVLC says 0 (or -1) while it's loading, reconnecting or at the end;
+     * sending that to the server would wipe the place where you stopped.
+     */
+    private fun where(): Long {
+        if (finished) return maxOf(duration, (item?.runTimeTicks ?: 0L) / 10_000, lastPos)
+        pendingSeek?.let { return it }
+        val t = runCatching { player?.status()?.time() }.getOrNull() ?: 0L
+        return if (t > 0) t else lastPos
+    }
+
+    /** Hands the place to the server for the last time (leaving the player, or the app is closing) */
+    fun saveStopped() {
+        val src = source ?: return
+        val id = loadedId ?: return
+        if (offline) return
+        WatchSaver.stopped(id, src, if (id == currentId) where() else previousPos)
+    }
+
     private fun report(paused: Boolean) {
         if (offline) return
         val src = source ?: return
         val it = item ?: return
         // Only for the video that's really in the player (not the previous episode while the next one loads)
         if (loadedId != it.id) return
-        val ticks = (player?.status()?.time() ?: 0L).coerceAtLeast(0) * 10_000
+        val ticks = where().coerceAtLeast(0) * 10_000
         scope.launch { api.reportProgress(it.id, src, ticks, paused) }
     }
 
@@ -658,7 +682,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     /** Start again from the current spot with the current choices (transcoding track changes) */
     private fun reloadHere() {
         val it = item ?: return
-        load(it.id, (player?.status()?.time() ?: lastPos).coerceAtLeast(0) * 10_000, mode, selection)
+        load(it.id, where().coerceAtLeast(0) * 10_000, mode, selection)
     }
 
     fun select(type: Int, opt: TrackOption) {
@@ -771,17 +795,12 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     fun release() {
         stallJob?.cancel()
         val p = player
-        val pos = runCatching { p?.status()?.time() }.getOrNull() ?: lastPos
+        val pos = where()
         if (offline) currentId?.let { id ->
             if (!finished && pos > 0) org.phoenicx.nova.download.Downloads.saveResume(id, pos)
         }
-        val src = source
-        val it = item
         progressJob?.cancel()
-        if (src != null && it != null && !offline) {
-            // fire-and-forget on a detached scope so it survives the window closing
-            CoroutineScope(Dispatchers.IO).launch { api.reportStopped(it.id, src, pos * 10_000) }
-        }
+        saveStopped()
         runCatching { p?.controls()?.stop() }
         scope.cancel()
     }

@@ -151,6 +151,7 @@ object SelfTest {
     suspend fun run(nav: Navigator) {
         if (!enabled) return
         if (torviaMode) { torvia(nav); return }
+        if (System.getenv("PHOENIXA_SELFTEST") == "after-close") { afterClose(); return }
         val app = NovaApp.instance
         val api = app.api
         log("start ${BuildInfo.VERSION} java=${System.getProperty("java.version")} os=${System.getProperty("os.name")}")
@@ -372,6 +373,9 @@ object SelfTest {
             PlayerHost.close(); delay(3000)
         }
         shot("18-home-after-player")
+        themeBars()
+        formats()
+        if (movie != null) positions(movie)
         // Signed out: the sign-in page
         val keep = app.prefs.profiles
         app.prefs.signOut()
@@ -380,9 +384,102 @@ object SelfTest {
         keep.firstOrNull()?.let { app.prefs.switchTo(it) }
         nav.reset(Screen.Home); delay(4000)
         ok("signed in again", app.api.isLoggedIn)
+        // Last: a film is open and the window's ✕ is pressed. The next start checks what the server has
+        if (movie != null) {
+            PlayerActivity.start(null, movie.id, 0L)
+            var c: org.phoenicx.nova.player.PlayerController? = null
+            repeat(60) { if (c?.isPlaying != true) { delay(500); c = PlayerHost.controllerForTest } }
+            c?.seekBy(movie.runTimeTicks / 10_000 * 6 / 10); delay(6500)
+            val at = c?.position ?: 0L
+            java.io.File(System.getenv("PHX_LOG") + ".pos").writeText("${movie.id} $at")
+            log("closing with ✕ at $at ms")
+        }
         log("DONE failures=$failures")
-        delay(1000)
+        delay(300)
+        if (movie == null) kotlin.system.exitProcess(if (failures == 0) 0 else 3)
+        PlayerHost.mainWindow?.let { w -> w.dispatchEvent(java.awt.event.WindowEvent(w, java.awt.event.WindowEvent.WINDOW_CLOSING)) }
+    }
+
+    private suspend fun savedAt(id: String): Long = runCatching { NovaApp.instance.api.item(id).playbackPositionTicks / 10_000 }.getOrDefault(-1L)
+
+    /** Second start, after the ✕ */
+    private suspend fun afterClose() {
+        log("start after-close ${BuildInfo.VERSION}")
+        delay(5000)
+        val (id, at) = java.io.File(System.getenv("PHX_POS")).readText().trim().split(" ")
+        val now = savedAt(id)
+        ok("closing the window saves the place", kotlin.math.abs(now - at.toLong()) < 3_000, "left at $at ms, server has $now ms")
+        log("DONE failures=$failures")
+        delay(500)
         kotlin.system.exitProcess(if (failures == 0) 0 else 3)
+    }
+
+    /** Leaving the player saves the place, and leaving while it still loads never wipes it */
+    private suspend fun positions(movie: org.phoenicx.nova.data.Item) {
+        val third = movie.runTimeTicks / 10_000 / 3
+        PlayerActivity.start(null, movie.id, 0L)
+        var c: org.phoenicx.nova.player.PlayerController? = null
+        repeat(60) { if (c?.isPlaying != true) { delay(500); c = PlayerHost.controllerForTest } }
+        c?.seekBy(third); delay(7000)
+        val at = c?.position ?: 0L
+        PlayerHost.close(); delay(4000)
+        val a = savedAt(movie.id)
+        ok("Back saves the place", at > third - 5_000 && kotlin.math.abs(a - at) < 3_000, "left at $at ms, server has $a ms")
+        var bad = 0
+        for (wait in listOf(150L, 700L, 1500L, 2500L)) {
+            PlayerActivity.start(null, movie.id, a * 10_000)
+            delay(wait); PlayerHost.close(); delay(3500)
+            val b = savedAt(movie.id)
+            if (b < a - 3_000 || b > a + 8_000) { bad++; log("left after $wait ms: server has $b ms, was $a ms") }
+        }
+        ok("leaving while it loads keeps the place", bad == 0, "4 tries")
+        // A jump just before leaving counts
+        PlayerActivity.start(null, movie.id, a * 10_000)
+        c = null
+        repeat(60) { if (c?.isPlaying != true) { delay(500); c = PlayerHost.controllerForTest } }
+        delay(1500); c?.seekBy(300_000); delay(100)
+        val goal = c?.position ?: 0L
+        PlayerHost.close(); delay(4000)
+        val d = savedAt(movie.id)
+        ok("a jump right before leaving is saved", kotlin.math.abs(d - goal) < 3_000, "jumped to $goal ms, server has $d ms")
+    }
+
+    /** The title bar in each theme */
+    private suspend fun themeBars() {
+        val w = PlayerHost.mainWindow ?: return
+        val themes = org.phoenicx.nova.ui.theme.NovaThemes
+        val before = themes.index
+        val p = w.locationOnScreen
+        val seen = mutableListOf<Int>()
+        val strip = java.awt.image.BufferedImage(1200, themes.all.size * 60, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        for (i in themes.all.indices) {
+            themes.set(i); delay(700)
+            val img = robot.createScreenCapture(Rectangle(p.x + 8, p.y + 8, 1200, 60))
+            seen += img.getRGB(600, 8) and 0xFFFFFF
+            strip.graphics.drawImage(img, 0, i * 60, null)
+        }
+        themes.set(before); delay(500)
+        shotOf("18t-title-bars", strip)
+        ok("each theme has its own title bar colour", seen.distinct().size == themes.all.size, seen.joinToString { "%06X".format(it) })
+    }
+
+    /** Plays a few seconds of every kind of video and sound with the bundled libVLC (clips made by the build) */
+    private suspend fun formats() {
+        val dir = System.getenv("PHX_CLIPS")?.let { java.io.File(it) }?.takeIf { it.isDirectory } ?: return
+        val f = org.phoenicx.nova.player.Vlc.factory(test = listOf("--aout=adummy")) ?: return ok("formats: libVLC", false)
+        ok("Sharper picture: libVLC accepts it", org.phoenicx.nova.player.Vlc.factory(sharper = true) != null, org.phoenicx.nova.player.Vlc.loadError.orEmpty())
+        val canvas = java.awt.Canvas()
+        val win = javax.swing.JFrame("clips").apply { contentPane.add(canvas); setBounds(100, 100, 960, 540); isVisible = true }
+        for (clip in dir.listFiles().orEmpty().sortedBy { it.name }) {
+            val mp = f.mediaPlayers().newEmbeddedMediaPlayer()
+            mp.videoSurface().set(f.videoSurfaces().newVideoSurface(canvas))
+            mp.media().play(clip.absolutePath)
+            delay(3500)
+            val s = mp.media().info()?.statistics()
+            ok("plays ${clip.name}", (s?.picturesDisplayed() ?: 0) > 25 && (s?.decodedAudio() ?: 0) > 15, "${s?.picturesDisplayed()} pictures, ${s?.decodedAudio()} sound blocks")
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { mp.controls().stop() }; runCatching { mp.release() } }
+        }
+        win.dispose()
     }
 
     /** Dashboard → Torvia: every part on screen, every Torvia call, and saving keeps the other settings */
