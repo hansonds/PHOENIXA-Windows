@@ -54,7 +54,6 @@ object Vlc {
         "--no-snapshot-preview",
         "--no-osd",
         "--quiet",
-        "--no-stats",
         "--avcodec-hw=any",
         // Smaller start-up buffer: a jump plays again sooner. (Exact jumps, not key-frame jumps: watch parties need them.)
         "--network-caching=2500",

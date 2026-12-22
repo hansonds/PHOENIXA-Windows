@@ -65,7 +65,13 @@ object SelfTest {
         runCatching {
             val w = PlayerHost.mainWindow ?: return
             val r = area ?: Rectangle(w.locationOnScreen.x, w.locationOnScreen.y, w.width, w.height)
-            var img = java.awt.Robot().createScreenCapture(r)
+            shotOf(name, java.awt.Robot().createScreenCapture(r))
+        }.onFailure { log("shot $name failed: $it") }
+    }
+
+    private fun shotOf(name: String, picture: java.awt.image.BufferedImage) {
+        runCatching {
+            var img = picture
             if (img.width > 1280) {
                 val h = img.height * 1280 / img.width
                 val s = java.awt.image.BufferedImage(1280, h, java.awt.image.BufferedImage.TYPE_INT_RGB)
@@ -86,6 +92,43 @@ object SelfTest {
             parts.forEachIndexed { i, s -> out("SHOT|$name|$i|${parts.size}|$s") }
             log("shot $name ${img.width}x${img.height}")
         }.onFailure { log("shot $name failed: $it") }
+    }
+
+    /** Watches the middle of the window for a white flash while pages and the player change places */
+    private inner class FlashWatch {
+        @Volatile private var on = false
+        private var thread: Thread? = null
+        private var worst = 0.0
+        private var worstAt = 0L
+        private var pictures = 0
+        private var image: java.awt.image.BufferedImage? = null
+        private var what = ""
+        fun start(name: String) {
+            what = name; on = true
+            val w = PlayerHost.mainWindow ?: return
+            val p = w.locationOnScreen
+            val area = Rectangle(p.x + 20, p.y + 60, w.width - 40, w.height - 120)
+            val r = java.awt.Robot()
+            val t0 = System.currentTimeMillis()
+            thread = Thread {
+                while (on) runCatching {
+                    val img = r.createScreenCapture(area)
+                    var white = 0; var all = 0
+                    for (y in 0 until img.height step 12) for (x in 0 until img.width step 12) {
+                        val c = img.getRGB(x, y); all++
+                        if ((c shr 16 and 255) > 215 && (c shr 8 and 255) > 215 && (c and 255) > 215) white++
+                    }
+                    pictures++
+                    if (white.toDouble() / all > worst) { worst = white.toDouble() / all; worstAt = System.currentTimeMillis() - t0; image = img }
+                }
+            }.apply { start() }
+        }
+        fun stop() { on = false; thread?.join(2000) }
+        fun report(name: String) {
+            ok("no white flash: $what", worst < 0.25, "whitest ${(worst * 100).toInt()} % after $worstAt ms, $pictures pictures looked at")
+            val img = image
+            if (worst >= 0.25 && img != null) shotOf(name, img)
+        }
     }
 
     private val robot by lazy { java.awt.Robot().apply { autoDelay = 40 } }
@@ -218,7 +261,13 @@ object SelfTest {
 
         // ---- the player ----
         if (movie != null) {
+            val film = FlashWatch()
+            film.start("opening the player")
+            val t0 = System.currentTimeMillis()
             PlayerActivity.start(null, movie.id, 0L)
+            log("play button took ${System.currentTimeMillis() - t0} ms of the window's time")
+            delay(1500); film.stop(); film.report("16a-worst-while-opening")
+            shot("16b-while-loading")
             var c: org.phoenicx.nova.player.PlayerController? = null
             repeat(60) { if (c == null || c?.isPlaying != true) { delay(500); c = PlayerHost.controllerForTest } }
             val pc = c
@@ -229,6 +278,14 @@ object SelfTest {
             if (pc != null) {
                 ok("video plays", pc.isPlaying && pc.position > 0 && pc.error == null,
                     "pos ${pc.position} ms of ${pc.duration} ms · mode ${pc.mode} · error ${pc.error}")
+                // Smooth: pictures shown and lost over 15 s of plain playing
+                val s1 = pc.player?.media()?.info()?.statistics(); val pos1 = pc.position
+                delay(15_000)
+                val s2 = pc.player?.media()?.info()?.statistics(); val pos2 = pc.position
+                if (s1 != null && s2 != null) {
+                    val shown = s2.picturesDisplayed() - s1.picturesDisplayed(); val lost = s2.picturesLost() - s1.picturesLost()
+                    ok("plays smoothly", shown > 200 && lost <= shown / 50, "$shown pictures shown, $lost lost, ${pos2 - pos1} ms of film in 15 s")
+                }
                 // Mouse moved: the controls appear over the film
                 screenMouse(0.5, 0.45); delay(150); screenMouse(0.52, 0.47); delay(1200)
                 shot("16-player-controls", screenRect())
@@ -275,8 +332,10 @@ object SelfTest {
                 // Controls hidden: just the film
                 delay(5000)
                 shot("17-player-film", screenRect())
+                val back = FlashWatch(); back.start("leaving the player")
                 PlayerHost.close()
-                delay(3000)
+                delay(1500); back.stop(); back.report("17z-worst-while-leaving")
+                delay(1500)
                 ok("player closes", !PlayerHost.isOpen)
             }
         }
