@@ -41,6 +41,26 @@ object Battery {
     }
 }
 
+private interface WinMm : Library {
+    fun timeBeginPeriod(ms: Int): Int
+    fun timeEndPeriod(ms: Int): Int
+}
+
+/**
+ * Windows normally wakes programs only every few milliseconds, so pictures of a film can land a little
+ * early or late and movement looks uneven. While the player is open, ask for exact timing (1 ms).
+ */
+object ExactTiming {
+    private val winmm: WinMm? by lazy { if (!Os.isWindows) null else runCatching { Native.load("winmm", WinMm::class.java) }.getOrNull() }
+    private var on = false
+    @Synchronized fun set(exact: Boolean) {
+        if (exact == on) return
+        val w = winmm ?: return
+        on = exact
+        runCatching { if (exact) w.timeBeginPeriod(1) else w.timeEndPeriod(1) }
+    }
+}
+
 /** Stops Windows from turning the screen off or going to sleep while a film plays */
 object KeepAwake {
     private const val ES_CONTINUOUS = 0x80000000.toInt()

@@ -160,6 +160,7 @@ fun main() {
         ) {
             remember {
                 PlayerHost.mainWindow = window
+                PlayerHost.blacken(window)
                 window.minimumSize = java.awt.Dimension(480, 560)
                 Notifier.bringToFront = {
                     javax.swing.SwingUtilities.invokeLater {

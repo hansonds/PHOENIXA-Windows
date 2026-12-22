@@ -2402,10 +2402,10 @@ private fun LibraryGeneral(
 ) {
     val lang = f.str("PreferredMetadataLanguage")
     val country = f.str("MetadataCountryCode")
-    PickRow("Language for titles and descriptions", "Which language details are downloaded in", languages.firstOrNull { it.two == lang }?.name ?: lang.ifBlank { "Server default" }) {
+    PickRow("Language for titles and descriptions", "Which language details are downloaded in", if (lang.isBlank()) "Server default" else languages.firstOrNull { it.two == lang }?.name ?: lang) {
         ask(PickRequest("Language", listOf("" to "Server default") + languages.filter { it.two.isNotBlank() }.map { it.two to it.name }, listOf(lang), false) { f.set("PreferredMetadataLanguage", it.first()) })
     }
-    PickRow("Country", "Used for age ratings and release dates", countries.firstOrNull { it.first == country }?.second ?: country.ifBlank { "Server default" }) {
+    PickRow("Country", "Used for age ratings and release dates", if (country.isBlank()) "Server default" else countries.firstOrNull { it.first == country }?.second ?: country) {
         ask(PickRequest("Country", listOf("" to "Server default") + countries, listOf(country), false) { f.set("MetadataCountryCode", it.first()) })
     }
     val days = f.int("AutomaticRefreshIntervalDays")

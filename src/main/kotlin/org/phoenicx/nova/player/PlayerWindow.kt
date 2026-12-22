@@ -19,6 +19,7 @@ import org.phoenicx.nova.data.PlaySelection
 import org.phoenicx.nova.platform.AppLifecycle
 import org.phoenicx.nova.platform.Context
 import org.phoenicx.nova.platform.KeepAwake
+import org.phoenicx.nova.platform.ExactTiming
 import org.phoenicx.nova.ui.theme.LocalWindowSizePx
 import org.phoenicx.nova.ui.theme.NovaTheme
 import java.awt.Canvas
@@ -85,6 +86,7 @@ object PlayerHost {
         if (existing != null && frame != null) {
             // Already playing: play the new title in the same player
             frame?.toFront(); overlay?.toFront()
+            if (waiting != null) { waiting = r; return }
             startIn(existing, r)
             return
         }
@@ -107,26 +109,17 @@ object PlayerHost {
         // The film plays inside PHOENIXA's own window (one window, one taskbar button): the pages are
         // hidden and the video fills the window under its normal title bar
         val f = (mainWindow as? JFrame) ?: JFrame("PHOENIXA").also { it.bounds = screenBounds(); it.isVisible = true }
+        blacken(f)
         hiddenPages = f.contentPane.components.filter { it.isVisible }
-        hiddenPages.forEach { it.isVisible = false }
-        f.layeredPane.add(canvas, javax.swing.JLayeredPane.DRAG_LAYER as Any)
+        // First the black screen on top, then the pages below it go away
         canvas.bounds = f.contentPane.bounds
+        f.layeredPane.add(canvas, javax.swing.JLayeredPane.DRAG_LAYER as Any)
+        hiddenPages.forEach { it.isVisible = false }
         f.layeredPane.revalidate()
         videoCanvas = canvas
         frame = f
         if ((f.extendedState and java.awt.Frame.ICONIFIED) != 0) f.extendedState = f.extendedState and java.awt.Frame.ICONIFIED.inv()
         f.toFront()
-
-        // libVLC draws into the black window
-        val factory = Vlc.factory()
-        if (factory != null) {
-            val mp = factory.mediaPlayers().newEmbeddedMediaPlayer()
-            mp.videoSurface().set(factory.videoSurfaces().newVideoSurface(canvas))
-            mp.input().enableMouseInputHandling(false)
-            mp.input().enableKeyInputHandling(false)
-            mediaPlayer = mp
-            c.attach(mp)
-        }
 
         // The controls: a see-through window on top of the video
         val d = ComposeDialog(f, Dialog.ModalityType.MODELESS).apply {
@@ -206,10 +199,41 @@ object PlayerHost {
         org.phoenicx.nova.syncplay.SyncPlay.attach(c)
         c.onSyncStop = { close() }
         isOpen = true
-        if (factory == null) {
-            // libVLC missing: show the error over the black window
-            c.load(r.itemId, r.startTicks, StreamMode.Direct, r.sel, startPaused = true)
-        } else startIn(c, r)
+        ExactTiming.set(true)
+        // The black screen, the controls and the loading circle are showing now. Starting libVLC can take a
+        // moment (the first time), so that happens in the background and the film starts when it's ready.
+        waiting = r
+        Thread({
+            val factory = Vlc.factory()
+            SwingUtilities.invokeLater {
+                val req = waiting
+                if (controller !== c || req == null) return@invokeLater   // left again already
+                waiting = null
+                if (factory == null) {
+                    // libVLC missing: show the error over the black window
+                    c.load(req.itemId, req.startTicks, StreamMode.Direct, req.sel, startPaused = true)
+                    return@invokeLater
+                }
+                val mp = factory.mediaPlayers().newEmbeddedMediaPlayer()
+                mp.videoSurface().set(factory.videoSurfaces().newVideoSurface(canvas))
+                mp.input().enableMouseInputHandling(false)
+                mp.input().enableKeyInputHandling(false)
+                mediaPlayer = mp
+                c.attach(mp)
+                startIn(c, req)
+            }
+        }, "start-player").start()
+    }
+
+    /** What to play as soon as libVLC is ready */
+    private var waiting: Request? = null
+
+    /** Everything behind the pages and the film is black, so no white shows while they change places */
+    fun blacken(w: java.awt.Window) {
+        runCatching { w.background = Color.BLACK }
+        (w as? javax.swing.RootPaneContainer)?.let { r ->
+            listOf(r.rootPane, r.layeredPane, r.contentPane).forEach { c -> runCatching { c.background = Color.BLACK; (c as? javax.swing.JComponent)?.isOpaque = true } }
+        }
     }
 
     private fun startIn(c: PlayerController, r: Request) {
@@ -303,6 +327,8 @@ object PlayerHost {
         org.phoenicx.nova.syncplay.SyncPlay.detach(c)
         c.release()
         KeepAwake.set(false)
+        ExactTiming.set(false)
+        waiting = null
         val mp = mediaPlayer
         mediaPlayer = null
         if (fullscreen) toggleFullscreen()
@@ -310,15 +336,17 @@ object PlayerHost {
         detach?.invoke(); detach = null
         val f = frame
         val cv = videoCanvas
-        // Release libVLC's player first, then take the video away and show the pages again
+        // The pages come back at once; libVLC may need a moment to stop (slow internet), then its picture area goes
+        val pages = hiddenPages
+        hiddenPages = emptyList()
+        cv?.isVisible = false
+        pages.forEach { it.isVisible = true }
+        f?.validate(); f?.repaint()
         Thread {
             runCatching { mp?.controls()?.stop() }
             runCatching { mp?.release() }
             SwingUtilities.invokeLater {
                 if (f != null && cv != null) { f.layeredPane.remove(cv); f.layeredPane.revalidate() }
-                hiddenPages.forEach { it.isVisible = true }
-                hiddenPages = emptyList()
-                f?.validate(); f?.repaint()
                 if (f != null && f !== mainWindow) f.dispose()
             }
         }.start()

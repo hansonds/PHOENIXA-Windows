@@ -457,7 +457,18 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         else if (duration == 0L) duration = (item?.runTimeTicks ?: 0) / 10_000
     }
 
+    /** Where the film stopped too early last time (the same place twice: that's really its end) */
+    private var cutAt = -1L
+
     private fun onEnded() {
+        // The connection dropped in the middle: VLC calls that "the end" too. Carry on from there instead of leaving
+        val stoppedAt = lastPos
+        val whole = maxOf(duration, (item?.runTimeTicks ?: 0L) / 10_000)
+        if (!offline && whole > 0 && stoppedAt > 0 && whole - stoppedAt > maxOf(90_000L, whole / 20) && kotlin.math.abs(stoppedAt - cutAt) > 5_000) {
+            cutAt = stoppedAt
+            networkTrouble("The connection to the server was lost.")
+            return
+        }
         if (offline) {
             currentId?.let { id ->
                 org.phoenicx.nova.download.Downloads.saveResume(id, 0)
