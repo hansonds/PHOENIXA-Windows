@@ -95,7 +95,7 @@ object SelfTest {
     }
 
     /** Watches the middle of the window for a white flash while pages and the player change places */
-    private inner class FlashWatch {
+    private class FlashWatch {
         @Volatile private var on = false
         private var thread: Thread? = null
         private var worst = 0.0
