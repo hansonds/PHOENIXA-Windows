@@ -375,7 +375,8 @@ object SelfTest {
         shot("18-home-after-player")
         themeBars()
         formats()
-        if (movie != null) positions(movie)
+        // (a rarely watched one: other people use this demo account too)
+        (movies.filter { it.runTimeTicks > 30 * 600_000_000L }.getOrNull(2) ?: movie)?.let { positions(it) }
         // Signed out: the sign-in page
         val keep = app.prefs.profiles
         app.prefs.signOut()
@@ -430,6 +431,10 @@ object SelfTest {
             PlayerActivity.start(null, movie.id, a * 10_000)
             delay(wait); PlayerHost.close(); delay(3500)
             val b = savedAt(movie.id)
+            // The server must not think it's still playing here
+            val own = runCatching { org.json.JSONArray(NovaApp.instance.api.raw("GET", "/Sessions?deviceId=" + NovaApp.instance.prefs.deviceId).second) }.getOrNull()
+            val ghost = own != null && (0 until own.length()).any { own.optJSONObject(it)?.has("NowPlayingItem") == true }
+            if (ghost) { bad++; log("left after $wait ms: the server still says playing") }
             if (b < a - 3_000 || b > a + 8_000) { bad++; log("left after $wait ms: server has $b ms, was $a ms") }
         }
         ok("leaving while it loads keeps the place", bad == 0, "4 tries")

@@ -22,15 +22,40 @@ object WatchSaver {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs = CopyOnWriteArrayList<Job>()
 
-    fun stopped(itemId: String, src: PlaybackSource, ms: Long) {
-        val job = scope.launch {
-            repeat(3) { n ->
-                if (NovaApp.instance.api.reportStopped(itemId, src, ms.coerceAtLeast(0) * 10_000).isSuccess) return@launch
-                delay(700L * (n + 1))
-            }
-        }
+    /** The last thing asked to be sent: the next one waits for it */
+    private var last: Job? = null
+    @Volatile private var newest = 0
+
+    /**
+     * One after another, in the order they happened. A "still watching" that arrives after "stopped" makes the
+     * server think the film is still playing; minutes later it would put that old place back.
+     */
+    @Synchronized
+    private fun inOrder(block: suspend () -> Unit): Job {
+        val before = last
+        val job = scope.launch { before?.join(); runCatching { block() } }
+        last = job
         jobs += job
         job.invokeOnCompletion { jobs -= job }
+        return job
+    }
+
+    fun started(itemId: String, src: PlaybackSource, ticks: Long) { inOrder { NovaApp.instance.api.reportStart(itemId, src, ticks) } }
+
+    @Synchronized
+    fun progress(itemId: String, src: PlaybackSource, ticks: Long, paused: Boolean) {
+        // Slow internet: only the newest waiting one matters
+        val mine = ++newest
+        inOrder { if (mine == newest) NovaApp.instance.api.reportProgress(itemId, src, ticks, paused) }
+    }
+
+    fun stopped(itemId: String, src: PlaybackSource, ms: Long) {
+        inOrder {
+            for (n in 1..3) {
+                if (NovaApp.instance.api.reportStopped(itemId, src, ms.coerceAtLeast(0) * 10_000).isSuccess) break
+                delay(700L * n)
+            }
+        }
     }
 
     suspend fun await(maxMs: Long) { withTimeoutOrNull(maxMs) { jobs.toList().joinAll() } }

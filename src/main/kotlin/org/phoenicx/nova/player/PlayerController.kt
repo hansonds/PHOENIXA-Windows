@@ -355,7 +355,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
                     runCatching { api.setPlayed(itemId, false) }
                     item = it.copy(played = false)
                 }
-                api.reportStart(itemId, src, startTicks)
+                WatchSaver.started(itemId, src, startTicks)
                 startProgressLoop()
                 nextEpisode = null
                 if (it.isEpisode && it.seriesId != null) {
@@ -451,7 +451,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         // Only for the video that's really in the player (not the previous episode while the next one loads)
         if (loadedId != it.id) return
         val ticks = where().coerceAtLeast(0) * 10_000
-        scope.launch { api.reportProgress(it.id, src, ticks, paused) }
+        WatchSaver.progress(it.id, src, ticks, paused)
     }
 
     fun tick() {
