@@ -46,6 +46,8 @@ def libopts(path):
 LIBS = [{"Name": "Movies", "ItemId": "aaaa0000aaaa0000aaaa0000aaaa0000", "CollectionType": "movies", "Locations": ["/media/movies"], "LibraryOptions": libopts("/media/movies")},
         {"Name": "Shows", "ItemId": "bbbb0000bbbb0000bbbb0000bbbb0000", "CollectionType": "tvshows", "Locations": ["/media/shows"], "LibraryOptions": libopts("/media/shows")}]
 
+LIBS[1]["LibraryOptions"].update(PreferredMetadataLanguage="", MetadataCountryCode="")
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"   # keep-alive, like Jellyfin
     def log_message(self, *a): pass
@@ -86,7 +88,7 @@ class H(BaseHTTPRequestHandler):
             return self.wfile.write(data)
         if p == "/Libraries/AvailableOptions": return self.send(200, choices(q.get("libraryContentType", "")))
         if p == "/Localization/Cultures": return self.send(200, [{"DisplayName": n, "TwoLetterISOLanguageName": a, "ThreeLetterISOLanguageName": b3} for n, a, b3 in
-            [("English", "en", "eng"), ("German", "de", "ger"), ("Hindi", "hi", "hin"), ("Malayalam", "ml", "mal"), ("Tamil", "ta", "tam")]])
+            [("Achinese", "", "ace"), ("English", "en", "eng"), ("German", "de", "ger"), ("Hindi", "hi", "hin"), ("Malayalam", "ml", "mal"), ("Tamil", "ta", "tam")]])
         if p == "/Localization/Countries": return self.send(200, [{"DisplayName": "Germany", "TwoLetterISORegionName": "DE"}, {"DisplayName": "India", "TwoLetterISORegionName": "IN"}])
         if p == "/Library/VirtualFolders" and m == "GET": return self.send(200, LIBS)
         if p == "/Library/VirtualFolders" and m == "POST":

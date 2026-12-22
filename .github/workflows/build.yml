@@ -86,7 +86,8 @@ jobs:
         shell: pwsh
         run: |
           $mock = Start-Process -FilePath python -ArgumentList "ci\mock_torvia.py","8096" -PassThru -WindowStyle Hidden
-          Start-Sleep -Seconds 3
+          # Wait until it answers
+          foreach ($i in 1..40) { try { Invoke-WebRequest "http://127.0.0.1:8096/System/Info/Public" -UseBasicParsing | Out-Null; break } catch { Start-Sleep -Seconds 1 } }
           $app = "build\compose\binaries\main\app\PHOENIXA"
           $env:PHOENIXA_SELFTEST = "torvia"
           $env:PHX_LOG = "$env:RUNNER_TEMP\selftest-torvia.txt"

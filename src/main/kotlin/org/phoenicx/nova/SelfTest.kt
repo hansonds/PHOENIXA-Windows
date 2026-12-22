@@ -473,6 +473,7 @@ object SelfTest {
         mem.tab = 3; delay(3500); shot("L0-libraries")
         t.open = "lib:Movies"; delay(3000)
         listOf("general", "details", "pictures", "subtitles", "previews").forEachIndexed { i, n -> t.part = i; delay(1800); shot("L1-$n") }
+        t.part = 0; t.open = "lib:Shows"; delay(3000); shot("L3-no-language-chosen")
         val r = runCatching {
             val lib = sa.libraries().first { it.name == "Movies" }
             val f = org.phoenicx.nova.data.LibraryForm(org.json.JSONObject(lib.options.toString()), sa.libraryChoices("movies", false), null)

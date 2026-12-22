@@ -141,6 +141,11 @@ object PlayerHost {
             },
         ) {
             CompositionLocalProvider(LocalWindowSizePx provides overlaySize) {
+                androidx.compose.runtime.LaunchedEffect(Unit) {
+                    repeat(3) { androidx.compose.runtime.withFrameNanos { } }
+                    kotlinx.coroutines.delay(60)
+                    showControls?.invoke(); showControls = null
+                }
                 NovaTheme(transparent = true) {
                     Box {
                         PlayerScreen(
@@ -192,6 +197,10 @@ object PlayerHost {
             f.removeWindowListener(winL)
         }
         follow()
+        // A new window can be white until its first picture is drawn: Windows shows it only after that
+        cloak(d, true)
+        showControls = { if (overlay === d) cloak(d, false) }
+        javax.swing.Timer(1500) { showControls?.invoke(); showControls = null }.apply { isRepeats = false; start() }
         d.isVisible = true
         d.toFront()
         d.requestFocus()
@@ -243,6 +252,24 @@ object PlayerHost {
             c.loadLocal(local, if (r.startTicks >= 0) r.startTicks / 10_000 else local.resumeMs)
         } else {
             c.load(r.itemId, r.startTicks.coerceAtLeast(0), StreamMode.Direct, r.sel, startPaused = r.sync)
+        }
+    }
+
+    private var showControls: (() -> Unit)? = null
+
+    private interface DwmApi : com.sun.jna.Library {
+        fun DwmSetWindowAttribute(hwnd: com.sun.jna.Pointer, attribute: Int, value: com.sun.jna.ptr.IntByReference, size: Int): Int
+    }
+    private val dwm: DwmApi? by lazy {
+        if (!org.phoenicx.nova.platform.Os.isWindows) null else runCatching { com.sun.jna.Native.load("dwmapi", DwmApi::class.java) }.getOrNull()
+    }
+
+    /** Hides a window from the screen while it goes on drawing (DWMWA_CLOAK), or shows it */
+    private fun cloak(w: java.awt.Window, hidden: Boolean) {
+        val api = dwm ?: return
+        runCatching {
+            if (!w.isDisplayable) w.addNotify()
+            api.DwmSetWindowAttribute(com.sun.jna.Native.getWindowPointer(w), 13, com.sun.jna.ptr.IntByReference(if (hidden) 1 else 0), 4)
         }
     }
 
