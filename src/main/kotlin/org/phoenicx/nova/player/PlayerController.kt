@@ -322,6 +322,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         error = null
         finished = false
         buffering = true
+        fresh = true
         scope.launch {
             try {
                 if (leaving != null && leavingSource != null && loadedId == leaving) {
@@ -463,7 +464,9 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
             val arrived = seekJob?.isActive != true && kotlin.math.abs(t - ps) < 2500
             if (arrived || System.currentTimeMillis() > pendingUntil) pendingSeek = null
         }
-        position = pendingSeek ?: t
+        if (t > 0) fresh = false
+        // Just opened: libVLC says 0 for a moment, but the film starts where it was left
+        position = pendingSeek ?: if (t > 0) t else lastPos
         // libVLC sometimes says "loading" while the film is plainly moving on: trust the clock
         if (buffering && isPlaying && pendingSeek == null && lastTick in 1 until t && t - lastTick < 5000) {
             buffering = false; onBufferingChanged()
@@ -569,6 +572,8 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     /** Where a jump is going while it's on its way (the time and seek bar show it at once) */
     private var pendingSeek: Long? = null
     private var lastTick = 0L
+    /** Nothing of this film has played yet (shows the loading circle at once) */
+    var fresh by mutableStateOf(true); private set
     private var frozenTicks = 0
     private var pendingUntil = 0L
     private var seekJob: kotlinx.coroutines.Job? = null
@@ -584,7 +589,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
      */
     fun seekBy(ms: Long) {
         val nowMs = System.currentTimeMillis()
-        val from = pendingSeek ?: (runCatching { player?.status()?.time() }.getOrNull() ?: position)
+        val from = where()
         val target = (from + ms).coerceIn(0, if (duration > 0) duration - 1000 else Long.MAX_VALUE)
         seekBurst = if (nowMs - lastSeekAt < 900 && seekBurst != 0L && (seekBurst > 0) == (ms > 0)) seekBurst + ms else ms
         lastSeekAt = nowMs

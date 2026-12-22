@@ -446,7 +446,7 @@ object SelfTest {
         val goal = c?.position ?: 0L
         PlayerHost.close(); delay(4000)
         val d = savedAt(movie.id)
-        ok("a jump right before leaving is saved", kotlin.math.abs(d - goal) < 3_000, "jumped to $goal ms, server has $d ms")
+        ok("a jump right after resuming goes on from there, and is saved", goal > a + 250_000 && kotlin.math.abs(d - goal) < 3_000, "jumped to $goal ms, server has $d ms")
     }
 
     /** The title bar in each theme */
