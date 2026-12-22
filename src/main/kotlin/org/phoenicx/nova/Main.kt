@@ -25,7 +25,9 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -133,7 +135,6 @@ fun main() {
             },
             state = state,
             title = "PHOENIXA",
-            icon = painterResource("icons/app.png"),
             onPreviewKeyEvent = { e ->
                 if (e.type == KeyEventType.KeyDown) when (e.key) {
                     Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.Tab -> InputMode.keyboard = true
@@ -178,6 +179,14 @@ fun main() {
                 })
                 0
             }
+            // The title bar belongs to the app: the page's own colour (it follows the chosen theme), black around a film
+            val nova = org.phoenicx.nova.ui.theme.Nova
+            val barColor = if (PlayerHost.isOpen) androidx.compose.ui.graphics.Color.Black else lerp(nova.Bg, nova.Glow1.compositeOver(nova.Bg), 0.4f)
+            val barText = nova.TextDim.compositeOver(barColor)
+            LaunchedEffect(barColor, barText) {
+                org.phoenicx.nova.platform.WindowLook.titleBar(window, barColor.toArgb() and 0xFFFFFF, barText.toArgb() and 0xFFFFFF)
+            }
+            LaunchedEffect(Unit) { org.phoenicx.nova.platform.WindowLook.icons(window) }
             var sizePx by remember { mutableStateOf(IntSize.Zero) }
             Box(Modifier.fillMaxSize().onSizeChanged { sizePx = it; Lay.update(it.width, it.height) }) {
                 CompositionLocalProvider(LocalWindowSizePx provides sizePx) {

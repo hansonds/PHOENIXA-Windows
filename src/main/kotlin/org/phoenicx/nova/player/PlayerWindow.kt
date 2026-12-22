@@ -257,20 +257,9 @@ object PlayerHost {
 
     private var showControls: (() -> Unit)? = null
 
-    private interface DwmApi : com.sun.jna.Library {
-        fun DwmSetWindowAttribute(hwnd: com.sun.jna.Pointer, attribute: Int, value: com.sun.jna.ptr.IntByReference, size: Int): Int
-    }
-    private val dwm: DwmApi? by lazy {
-        if (!org.phoenicx.nova.platform.Os.isWindows) null else runCatching { com.sun.jna.Native.load("dwmapi", DwmApi::class.java) }.getOrNull()
-    }
-
     /** Hides a window from the screen while it goes on drawing (DWMWA_CLOAK), or shows it */
     private fun cloak(w: java.awt.Window, hidden: Boolean) {
-        val api = dwm ?: return
-        runCatching {
-            if (!w.isDisplayable) w.addNotify()
-            api.DwmSetWindowAttribute(com.sun.jna.Native.getWindowPointer(w), 13, com.sun.jna.ptr.IntByReference(if (hidden) 1 else 0), 4)
-        }
+        org.phoenicx.nova.platform.WindowLook.set(w, 13, if (hidden) 1 else 0)
     }
 
     private var videoCanvas: Canvas? = null

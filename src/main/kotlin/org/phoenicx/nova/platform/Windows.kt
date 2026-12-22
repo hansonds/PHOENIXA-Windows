@@ -41,6 +41,41 @@ object Battery {
     }
 }
 
+private interface DwmApi : Library {
+    fun DwmSetWindowAttribute(hwnd: com.sun.jna.Pointer, attribute: Int, value: com.sun.jna.ptr.IntByReference, size: Int): Int
+}
+
+/** How Windows draws a window: PHOENIXA's own title bar colours, and its icons */
+object WindowLook {
+    private val dwm: DwmApi? by lazy { if (!Os.isWindows) null else runCatching { Native.load("dwmapi", DwmApi::class.java) }.getOrNull() }
+
+    /** One DWM window attribute; false when this Windows version doesn't have it */
+    fun set(w: java.awt.Window, attribute: Int, value: Int): Boolean {
+        val api = dwm ?: return false
+        return runCatching {
+            if (!w.isDisplayable) w.addNotify()
+            api.DwmSetWindowAttribute(Native.getWindowPointer(w), attribute, com.sun.jna.ptr.IntByReference(value), 4) == 0
+        }.getOrDefault(false)
+    }
+
+    /** The title bar in the app's colours (0xRRGGBB). Windows 11 takes any colour; Windows 10 gets its dark title bar. */
+    fun titleBar(w: java.awt.Window, bar: Int, text: Int): Boolean {
+        fun bgr(c: Int) = (c and 0xFF shl 16) or (c and 0xFF00) or (c shr 16 and 0xFF)
+        val dark = ((bar shr 16 and 0xFF) + (bar shr 8 and 0xFF) + (bar and 0xFF)) < 384
+        if (!set(w, 20, if (dark) 1 else 0)) set(w, 19, if (dark) 1 else 0)   // minimise / maximise / close in white (19: early Windows 10)
+        set(w, 34, bgr(bar))                 // the thin border
+        set(w, 36, bgr(text))                // "PHOENIXA"
+        return set(w, 35, bgr(bar))          // the bar
+    }
+
+    /** Title bar and taskbar icons: at the smallest sizes just the phoenix, so it stays clear */
+    fun icons(w: java.awt.Window) {
+        w.iconImages = listOf(16, 20, 24, 32, 40, 48, 64, 256).mapNotNull { n ->
+            runCatching { javax.imageio.ImageIO.read(WindowLook::class.java.getResourceAsStream("/icons/win_$n.png")) }.getOrNull()
+        }
+    }
+}
+
 private interface WinMm : Library {
     fun timeBeginPeriod(ms: Int): Int
     fun timeEndPeriod(ms: Int): Int
