@@ -641,6 +641,10 @@ object SelfTest {
         ok("subtitle text is read", lines.size == 2 && lines[0].startMs == 1500L && lines[0].text.text == "Hello & you" && lines[0].place == null && lines[1].place == 0f && lines[1].startMs == 3_600_000L, lines.joinToString { it.text.text })
         val sa = org.phoenicx.nova.data.ServerAdmin(api)
         ok("log: only its end is fetched into memory", runCatching { sa.logTail("x", 5000) }.getOrNull()?.let { it.length < 6000 && it.trimEnd().endsWith("line 199999") } == true)
+        // ---- a server before Jellyfin 10.9 ---- (before anything asks for its version)
+        mode("old=1")
+        ok("old server addresses", runCatching { api.libraries().size }.getOrNull() == 2 && prefs.oldServer != null && calls().any { it.endsWith("/Views") && it.contains("/Users/") })
+        mode("old=0"); prefs.oldServer = null
         runCatching { sa.setPassword("fedcba9876543210fedcba9876543210", "new-one"); sa.setPassword(api.userId, "mine", "old-one") }
         val pw = calls().filter { it.startsWith("PASSWORD") }
         ok("password change", pw.size == 2 && pw[0].contains("\"NewPw\": \"new-one\"") && pw[1].contains("\"CurrentPw\": \"old-one\""), pw.joinToString())
@@ -726,10 +730,6 @@ object SelfTest {
         mode("down=0")
         ok("and the server gets it later", org.phoenicx.nova.data.WatchPosition.syncNow() && kotlin.math.abs(saved("film1").optLong("PlaybackPositionTicks") / 10_000 - at2) < 3_000, saved("film1").toString())
 
-        // ---- a server before Jellyfin 10.9 ----
-        mode("old=1")
-        ok("old server addresses", runCatching { api.libraries().size }.getOrNull() == 2 && prefs.oldServer != null && calls().any { it.endsWith("/Views") && it.contains("/Users/") })
-        mode("old=0"); prefs.oldServer = null
         nav.tab(Screen.Home); delay(2000)
     }
 }
