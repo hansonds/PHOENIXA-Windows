@@ -1,6 +1,6 @@
 """A tiny stand-in for a Jellyfin server with the Torvia plugin, for the CI self-test of
 Dashboard -> Torvia only (the real server can't be reached from CI). Records every write."""
-import base64, json, sys, re
+import base64, json, os, sys, re, time
 from urllib.parse import parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -48,6 +48,27 @@ LIBS = [{"Name": "Movies", "ItemId": "aaaa0000aaaa0000aaaa0000aaaa0000", "Collec
 
 LIBS[1]["LibraryOptions"].update(PreferredMetadataLanguage="", MetadataCountryCode="")
 
+# ---------- A film with two sounds and three subtitles, one whose length the server doesn't know, and a new episode ----------
+FILM = os.environ.get("PHX_FILM", "")
+MODE = {"down": False, "old": False, "new": False}
+STATE = {}   # what the server saved per title
+def state(i): return STATE.setdefault(i, {"PlaybackPositionTicks": 0, "Played": False})
+def st(kind, index, lang, codec, **k): return dict({"Type": kind, "Index": index, "Language": lang, "Codec": codec, "DisplayTitle": lang, "IsExternal": False, "IsTextSubtitleStream": kind == "Subtitle"}, **k)
+STREAMS = [st("Video", 0, None, "h264", Width=1280, Height=720, RealFrameRate=24), st("Audio", 1, "eng", "aac", Channels=2), st("Audio", 2, "mal", "ac3", Channels=6),
+           st("Subtitle", 3, "eng", "subrip"), st("Subtitle", 4, "ger", "subrip"), st("Subtitle", 5, "mal", "subrip", IsExternal=True), st("Subtitle", 6, "fre", "pgssub", IsTextSubtitleStream=False)]
+WORDS = {3: "English line", 4: "Deutsche Zeile", 5: "\u0d2e\u0d32\u0d2f\u0d3e\u0d33\u0d02 \u0d35\u0d30\u0d3f"}
+def source(i): return {"Id": i, "Name": "Killer (2026) [tmdbid-1] - 1080p 8bit H.264 WEB-DL Hin+Mal+Kan", "Container": "mkv", "SupportsDirectPlay": True, "SupportsDirectStream": True,
+                       "MediaStreams": [] if i == "film3" else STREAMS, "DefaultAudioStreamIndex": 1}
+def title(i):
+    o = {"Id": i, "Name": {"film1": "The Film", "film2": "Unknown Length", "film3": "Never Played"}.get(i, i), "Type": "Movie", "ProductionYear": 2026, "UserData": state(i), "MediaSources": [source(i)],
+         "MediaStreams": source(i)["MediaStreams"], "Overview": "A test film."}
+    if i != "film2": o["RunTimeTicks"] = 1200000000
+    return o
+EPISODE = {"Id": "ep8", "Name": "Forever", "Type": "Episode", "SeriesId": "show1", "SeriesName": "A Series", "ParentIndexNumber": 1, "IndexNumber": 8, "UserData": {}}
+def vtt(i):
+    t = lambda n: "%02d:%02d:%02d.000" % (n // 3600, n // 60 % 60, n % 60)
+    return "WEBVTT\n\nRegion: id:subtitle width:80% lines:3 regionanchor:50%,100% viewportanchor:50%,90%\n\n" + "".join("%s --> %s region:subtitle line:90%%\n<i>%s</i> %d\n\n" % (t(n), t(n + 2), WORDS[i], n // 2) for n in range(0, 118, 2))
+
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"   # keep-alive, like Jellyfin
     def log_message(self, *a): pass
@@ -71,6 +92,14 @@ class H(BaseHTTPRequestHandler):
         LOG.append(m + " " + p)
         q = {k: v[0] for k, v in parse_qs(self.path.partition("?")[2], keep_blank_values=True).items()}
         if p == "/__log": return self.send(200, {"log": LOG, "config": CONFIG, "libraries": LIBS, "pictures": {k: len(v) for k, v in PICTURES.items()}})
+        if p == "/__mode":
+            MODE.update({k: v == "1" for k, v in q.items()}); return self.send(200, STATE)
+        if self.film(m, p, q, b): return
+        if p == "/UserImage" and m == "GET":
+            data = PICTURES.get(q.get("userId", "").replace("-", ""))
+            if data is None: return self.send(404)
+            self.send_response(200); self.send_header("Content-Type", "image/png"); self.send_header("Content-Length", str(len(data))); self.end_headers()
+            return self.wfile.write(data)
         if p == "/UserImage":
             uid = q.get("userId", "").replace("-", "")
             user = next((u for u in USERS if u["Id"] == uid), None)
@@ -100,7 +129,12 @@ class H(BaseHTTPRequestHandler):
             if not lib: return self.send(404)
             lib["LibraryOptions"] = b["LibraryOptions"]; return self.send(204)
         if p == "/Environment/Drives": return self.send(200, [{"Name": "/", "Path": "/"}])
-        if p == "/System/Info/Public": return self.send(200, {"ServerName": "Torvia Mock", "Version": "10.10.7", "Id": "mock"})
+        if p == "/Users/Password": LOG.append("PASSWORD " + q.get("userId", "") + " " + json.dumps(b, sort_keys=True)); return self.send(204)
+        if p == "/System/Logs/Log":
+            data = "".join("line %d\n" % n for n in range(200000)).encode()
+            self.send_response(200); self.send_header("Content-Type", "text/plain"); self.send_header("Content-Length", str(len(data))); self.end_headers()
+            return self.wfile.write(data)
+        if p == "/System/Info/Public": return self.send(200, {"ServerName": "Torvia Mock", "Version": "10.8.13" if MODE["old"] else "10.10.7", "Id": "mock"})
         if p == "/System/Info": return self.send(200, {"ServerName": "Torvia Mock", "Version": "10.10.7", "Id": "mock", "OperatingSystem": "Linux"})
         if p == "/Users/AuthenticateByName": return self.send(200, {"AccessToken": "tok", "ServerId": "mock", "User": USERS[0]})
         if p in ("/Users/Me", "/Users/" + UID): return self.send(200, USERS[0])
@@ -140,6 +174,50 @@ class H(BaseHTTPRequestHandler):
         if p in ("/Sessions", "/Devices", "/ScheduledTasks"): return self.send(200, [] if p != "/Devices" else {"Items": []})
         if m == "GET": return self.send(200, {"Items": [], "TotalRecordCount": 0})
         return self.send(204)
+    def film(self, m, p, q, b):
+        """True when it was about the test films (or the address isn't there on an old server)"""
+        ok = lambda c, o=None: (self.send(c, o), True)[1]
+        views = {"Items": [{"Id": l["ItemId"], "Name": l["Name"], "CollectionType": l["CollectionType"], "Type": "CollectionFolder"} for l in LIBS[:2]], "TotalRecordCount": 2}
+        if MODE["old"] and p.startswith(("/UserViews", "/UserItems", "/UserPlayedItems", "/UserFavoriteItems")): return ok(404)
+        if p == "/UserViews" or p == "/Users/" + UID + "/Views": return ok(200, views)
+        if MODE["down"] and (p.startswith("/Sessions/Playing") or p.startswith("/UserItems/") or (p.startswith("/Items/film") and p.count("/") == 2)): return ok(503)
+        g = re.match(r"^/UserItems/(film\d)/UserData$", p)
+        if g and m == "POST":
+            state(g.group(1)).update({k: v for k, v in b.items() if k in ("PlaybackPositionTicks", "Played", "LastPlayedDate")}); return ok(200, state(g.group(1)))
+        g = re.match(r"^/UserPlayedItems/(film\d)$", p)
+        if g: state(g.group(1)).update(Played=m == "POST", PlaybackPositionTicks=0); return ok(200, state(g.group(1)))
+        if p.startswith("/Sessions/Playing") and b.get("ItemId", "").startswith("film"):
+            i, t = b["ItemId"], b.get("PositionTicks")
+            if t is not None:
+                # Like Jellyfin: a title without a length counts as watched at once
+                if i == "film2": state(i).update(Played=t > 0, PlaybackPositionTicks=0)
+                else: state(i).update(PlaybackPositionTicks=t)
+            if "SubtitleStreamIndex" in b: LOG.append("CHOSEN %s %s" % (b.get("AudioStreamIndex"), b["SubtitleStreamIndex"]))
+            return ok(204)
+        g = re.match(r"^/Items/(film\d)(/PlaybackInfo)?$", p)
+        if g: return ok(200, {"MediaSources": [source(g.group(1))], "PlaySessionId": "s"} if g.group(2) else title(g.group(1)))
+        g = re.match(r"^/Videos/(film\d)/.*/Subtitles/(\d)/0/Stream.vtt$", p)
+        if g:
+            data = vtt(int(g.group(2))).encode()
+            self.send_response(200); self.send_header("Content-Type", "text/vtt"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return True
+        if re.match(r"^/Videos/film\d/stream", p):
+            size = os.path.getsize(FILM); r = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+            a = int(r.group(1)) if r else 0; e = int(r.group(2)) if r and r.group(2) else size - 1
+            self.send_response(206 if r else 200); self.send_header("Content-Type", "video/x-matroska"); self.send_header("Accept-Ranges", "bytes"); self.send_header("Content-Length", str(e - a + 1))
+            if r: self.send_header("Content-Range", "bytes %d-%d/%d" % (a, e, size))
+            self.end_headers()
+            try:
+                with open(FILM, "rb") as f:
+                    f.seek(a); left = e - a + 1
+                    while left > 0:
+                        d = f.read(min(65536, left)); left -= len(d); self.wfile.write(d)
+            except OSError: self.close_connection = True
+            return True
+        if p == "/Items/Latest":
+            if q.get("ParentId", "").startswith("aaaa"): return ok(200, ([title("film3")] if MODE["new"] else []) + [title("film1"), title("film2")])
+            return ok(200, [EPISODE])
+        if p == "/Items" and q.get("Limit") == "1": return ok(200, {"Items": [{"Id": "film3" if MODE["new"] else "ep8"}], "TotalRecordCount": 4 if MODE["new"] else 3})
+        return False
     def do_GET(self): self.route("GET")
     def do_POST(self): self.route("POST")
     def do_DELETE(self): self.route("DELETE")

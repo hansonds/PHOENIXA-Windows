@@ -200,14 +200,14 @@ object Downloads {
     }
 
     /** One background task works through the list, one title at a time */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var worker: Job? = null
 
     @Suppress("UNUSED_PARAMETER")
     @Synchronized
     fun enqueue(id: String? = null) {
         if (worker?.isActive == true) return
-        worker = scope.launch { DownloadWorker().run() }
+        worker = work.launch { DownloadWorker().run() }
     }
 
     /** App start: carry on with anything still waiting */

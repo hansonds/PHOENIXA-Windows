@@ -119,6 +119,9 @@ import java.util.Locale
 
 private enum class Panel { None, Subtitles, Audio, Speed, Quick, SubSearch, SecondSub, SecondSearch, SubLook }
 
+/** For the developer self-test only: opens a panel by its name, or "Adjust1" / "Adjust2" */
+internal object PlayerTest { var open by mutableStateOf<String?>(null) }
+
 /** An invisible mouse pointer, for while the controls are hidden during a film */
 private val hiddenPointer: PointerIcon by lazy {
     val img = java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB)
@@ -149,6 +152,11 @@ fun PlayerScreen(
     val adjust = remember { SubAdjust() }
     DisposableEffect(Unit) { onDispose { adjust.stop() } }
     LaunchedEffect(c.error, c.item?.id) { adjust.stop() }
+    LaunchedEffect(PlayerTest.open) {
+        val o = PlayerTest.open ?: return@LaunchedEffect
+        adjust.stop()
+        if (o.startsWith("Adjust")) { panel = Panel.None; overlay = false; adjust.start(o.last().digitToInt()) } else panel = Panel.valueOf(o)
+    }
     // Another look needs the subtitle's text
     LaunchedEffect(SubLook.changed, adjust.on) { c.refreshSubs(force = adjust.on) }
     var lastInput by remember { mutableLongStateOf(System.currentTimeMillis()) }

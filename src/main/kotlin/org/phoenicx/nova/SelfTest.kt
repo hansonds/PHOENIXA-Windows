@@ -550,6 +550,7 @@ object SelfTest {
                 c.optString("NameFixes").contains("Real Title") && c.optInt("ConfigVersion") == 3,
         )
         dashboard(app)
+        newInAndroid(nav)
         log("server calls: " + (log?.optJSONArray("log")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.contains("Torvia") || it.contains("TorBox") || it.contains("Plugins") }.distinct().joinToString(", ") } ?: "?"))
         log("DONE failures=$failures")
         delay(1000)
@@ -622,5 +623,113 @@ object SelfTest {
         val made = sa.libraries().firstOrNull { it.name == "Test shows" }
         ok("library added with its settings", add.isSuccess && made?.paths?.size == 2 && made.type == "tvshows" && made.options.optBoolean("EnableTrickplayImageExtraction") && made.options.optJSONArray("TypeOptions")?.length() == 3, add.exceptionOrNull()?.toString().orEmpty())
         t.open = "lib:Test shows"
+    }
+
+    /** What came over from PHOENIXA for Android 2.5 and 2.6 (stand-in server) */
+    private suspend fun newInAndroid(nav: Navigator) {
+        val app = NovaApp.instance
+        val api = app.api
+        val prefs = app.prefs
+        suspend fun mode(q: String) = org.json.JSONObject(api.raw("GET", "/__mode?$q").second)
+        suspend fun saved(id: String) = mode("").optJSONObject(id) ?: org.json.JSONObject()
+        suspend fun calls() = org.json.JSONObject(api.raw("GET", "/__log").second).getJSONArray("log").let { a -> (0 until a.length()).map { a.getString(it) } }
+
+        // ---- small pieces ----
+        val f = org.phoenicx.nova.data.FileTags.of("Killer (2026) [tmdbid-1688459] - 1080p 8bit H.264 WEB-DL Hin+Mal+Kan.mkv")
+        ok("tags from the file's name", f.quality.containsAll(listOf("1080p", "WEB-DL", "H.264")) && f.languages == listOf("Hindi", "Malayalam", "Kannada"), "${f.quality} ${f.languages}")
+        val lines = org.phoenicx.nova.player.SubText.parse("1\n00:00:01,500 --> 00:00:03,000\n<i>Hello</i> &amp; <font color=\"#ff0000\">you</font>\n\n2\n01:00:00,000 --> 01:00:02,000\n{\\an8}Sign\n")
+        ok("subtitle text is read", lines.size == 2 && lines[0].startMs == 1500L && lines[0].text.text == "Hello & you" && lines[0].place == null && lines[1].place == 0f && lines[1].startMs == 3_600_000L, lines.joinToString { it.text.text })
+        val sa = org.phoenicx.nova.data.ServerAdmin(api)
+        ok("log: only its end is fetched into memory", runCatching { sa.logTail("x", 5000) }.getOrNull()?.let { it.length < 6000 && it.trimEnd().endsWith("line 199999") } == true)
+        runCatching { sa.setPassword("fedcba9876543210fedcba9876543210", "new-one"); sa.setPassword(api.userId, "mine", "old-one") }
+        val pw = calls().filter { it.startsWith("PASSWORD") }
+        ok("password change", pw.size == 2 && pw[0].contains("\"NewPw\": \"new-one\"") && pw[1].contains("\"CurrentPw\": \"old-one\""), pw.joinToString())
+
+        // ---- something new on the server: Home shows it by itself, an episode as its series ----
+        nav.tab(Screen.Home); delay(6000)
+        org.phoenicx.nova.notify.Push.look()
+        shot("N1-home")
+        val before = calls().count { it == "GET /Items/Latest" }
+        mode("new=1"); org.phoenicx.nova.notify.Push.look(); delay(3000)
+        ok("a new title reloads Recently Added", calls().count { it == "GET /Items/Latest" } > before)
+        shot("N2-home-new-title")
+        nav.push(Screen.Detail("film3")); delay(4000); shot("N3-tags-from-name"); nav.tab(Screen.Home)
+        nav.push(Screen.Settings); delay(2500); shot("N4-settings"); nav.tab(Screen.Home)
+
+        // ---- two subtitles ----
+        suspend fun open(id: String, ms: Long, sel: org.phoenicx.nova.data.PlaySelection? = null): org.phoenicx.nova.player.PlayerController? {
+            PlayerActivity.start(null, id, ms * 10_000, sel)
+            var c: org.phoenicx.nova.player.PlayerController? = null
+            repeat(50) { if (c?.isPlaying != true || (c?.position ?: 0) <= 0) { delay(400); c = PlayerHost.controllerForTest } }
+            return c
+        }
+        val text = org.phoenicx.nova.player.TRACK_TEXT; val sound = org.phoenicx.nova.player.TRACK_AUDIO
+        val look = org.phoenicx.nova.player.SubLook
+        val panels = org.phoenicx.nova.player.PlayerTest
+        prefs.secondSubLang = null
+        val c = open("film1", 10_000, org.phoenicx.nova.data.PlaySelection("film1", 1, 3))
+        ok("test film plays", c?.isPlaying == true, "pos ${c?.position} error ${c?.error}")
+        if (c != null) {
+            delay(3000)
+            ok("a film's own subtitle needs nothing from the server", !c.drawsFirst && c.tracks(text).firstOrNull { it.selected }?.streamIndex == 3, c.tracks(text).joinToString { it.label + if (it.selected) "*" else "" })
+            shot("S1-one-subtitle", screenRect())
+            panels.open = "Subtitles"; delay(1500); shot("S2-subtitles-panel", screenRect())
+            panels.open = "SecondSub"; delay(1500); shot("S3-second-panel", screenRect())
+            ok("picture subtitle can't be the second", c.secondPictures().size == 1 && c.secondTracks().map { it.streamIndex } == listOf(4, 5))
+            c.selectSecond(c.secondTracks().first { it.streamIndex == 4 }); panels.open = "None"; delay(5000)
+            ok("two subtitles", c.secondOn && c.drawsFirst && c.cues.isNotEmpty() && c.secondCues.isNotEmpty(), "${c.cues.map { it.text.text }} + ${c.secondCues.map { it.text.text }}")
+            var off = 0
+            repeat(12) { delay(330)
+                val now = (c.player?.status()?.time() ?: 0L) / 2000.0
+                val shown = c.cues.firstOrNull()?.text?.text?.substringAfterLast(' ')?.toIntOrNull()
+                if (shown == null || now - shown !in -0.25..1.25) { off++; log("at ${now * 2} s the line is $shown") } }
+            ok("subtitles in time with the film", off <= 1, "$off of 12 off")
+            ok("libVLC's own subtitle is off", (c.player?.subpictures()?.track() ?: 0) < 0)
+            shot("S4-two-subtitles", screenRect())
+            look.toggleTogether(); look.size1 = 1.4f; look.nextColour(false); delay(1200); shot("S5-apart-bigger-yellow", screenRect())
+            panels.open = "SubLook"; delay(1500); shot("S6-look-panel", screenRect())
+            panels.open = "Adjust1"; delay(1200)
+            val s0 = look.size1; val p0 = look.place1
+            key(java.awt.event.KeyEvent.VK_UP); delay(200); key(java.awt.event.KeyEvent.VK_UP); delay(200); key(java.awt.event.KeyEvent.VK_LEFT); delay(400)
+            shot("S7-moving", screenRect())
+            ok("arrows move and resize", look.place1 != null && look.place1 != p0 && look.size1 < s0, "place ${look.place1} size ${look.size1}")
+            key(java.awt.event.KeyEvent.VK_ENTER); delay(500); panels.open = null
+            look.reset(); delay(300)
+            // The Malayalam file next to the film
+            c.select(text, c.tracks(text).first { it.streamIndex == 5 }); delay(3500)
+            ok("subtitle file next to the film", c.drawsFirst && c.cues.firstOrNull()?.text?.text?.startsWith("\u0d2e\u0d32") == true && c.secondOn, "${c.cues.map { it.text.text }}")
+            shot("S8-malayalam-and-german", screenRect())
+            c.select(text, c.tracks(text).first { it.label == "Off" }); delay(1000)
+            ok("subtitles off", c.cues.isEmpty() && c.secondCues.isEmpty() && !c.secondOn)
+            // Another sound, on the spot
+            val p1 = c.position
+            c.select(sound, c.tracks(sound).first { it.language == "mal" }); delay(2500)
+            ok("another sound without starting again", c.isPlaying && c.position - p1 in 1_000..4_000 && c.tracks(sound).first { it.selected }.language == "mal", "$p1 → ${c.position}")
+            PlayerHost.close(); delay(3000)
+            ok("the choice is remembered on the server", calls().any { it == "CHOSEN 1 3" })
+        }
+        // The next time: both are there by themselves
+        val again = open("film1", 20_000, org.phoenicx.nova.data.PlaySelection("film1", 1, 3)); delay(4000)
+        ok("second subtitle comes back by itself", again?.secondOn == true && again.secondCues.isNotEmpty())
+        PlayerHost.close(); delay(2500)
+
+        // ---- the place is always kept ----
+        val u = open("film2", 0); u?.seekBy(40_000); delay(5000)
+        val at = u?.position ?: 0L
+        PlayerHost.close(); delay(4000)
+        saved("film2").let { ok("a title of unknown length keeps its place", at > 35_000 && !it.optBoolean("Played") && kotlin.math.abs(it.optLong("PlaybackPositionTicks") / 10_000 - at) < 3_000, "left at $at, server $it") }
+        val w = open("film1", 30_000); mode("down=1"); w?.seekBy(30_000); delay(4000)
+        val at2 = w?.position ?: 0L
+        PlayerHost.close(); delay(6000)
+        val kept = org.phoenicx.nova.data.WatchPosition.resumeMs("film1")
+        ok("no internet: this PC knows the place", kept != null && at2 > 55_000 && kotlin.math.abs(kept - at2) < 2_000, "left at $at2, kept $kept")
+        mode("down=0")
+        ok("and the server gets it later", org.phoenicx.nova.data.WatchPosition.syncNow() && kotlin.math.abs(saved("film1").optLong("PlaybackPositionTicks") / 10_000 - at2) < 3_000, saved("film1").toString())
+
+        // ---- a server before Jellyfin 10.9 ----
+        mode("old=1")
+        ok("old server addresses", runCatching { api.libraries().size }.getOrNull() == 2 && prefs.oldServer != null && calls().any { it.endsWith("/Views") && it.contains("/Users/") })
+        mode("old=0"); prefs.oldServer = null
+        nav.tab(Screen.Home); delay(2000)
     }
 }

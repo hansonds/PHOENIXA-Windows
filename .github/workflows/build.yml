@@ -86,6 +86,14 @@ jobs:
             & $ff ($a -split ' ')
           }
           Get-ChildItem $out | Format-Table Name, Length
+          # Two minutes with two sounds and two subtitles inside, for the second-subtitle test
+          $film = "$env:RUNNER_TEMP\film"; New-Item -ItemType Directory -Force $film | Out-Null
+          foreach ($l in @(@("eng", "English line"), @("ger", "Deutsche Zeile"))) {
+            $t = ""; foreach ($n in 0..58) { $s = $n * 2; $t += "$($n + 1)`r`n{0:00}:{1:00}:{2:00},000 --> {3:00}:{4:00}:{5:00},000`r`n$($l[1]) $n`r`n`r`n" -f [math]::Floor($s / 3600), [math]::Floor($s / 60), ($s % 60), 0, [math]::Floor(($s + 2) / 60), (($s + 2) % 60) }
+            [IO.File]::WriteAllText("$film\$($l[0]).srt", $t)
+          }
+          & $ff -v error -y -f lavfi -i testsrc2=s=1280x536:r=24 -f lavfi -i sine=440:r=48000 -f lavfi -i sine=880:r=48000 -i "$film\eng.srt" -i "$film\ger.srt" -t 120 -map 0:v -map 1:a -map 2:a -map 3 -map 4 -c:v libx264 -preset ultrafast -g 24 -pix_fmt yuv420p -c:a:0 aac -c:a:1 ac3 -ac:a:1 6 -c:s srt -metadata:s:a:0 language=eng -metadata:s:a:1 language=mal -metadata:s:s:0 language=eng -metadata:s:s:1 language=ger "$film\film.mkv"
+          Get-ChildItem $film | Format-Table Name, Length
 
       # ---------- Test: the packaged app (its own Java and libVLC) against a public Jellyfin demo server ----------
       - name: Self-test (sign in, every page, playback)
@@ -123,9 +131,10 @@ jobs:
 
       - name: Self-test of Dashboard → Torvia (against a stand-in Torvia server)
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 11
         shell: pwsh
         run: |
+          $env:PHX_FILM = "$env:RUNNER_TEMP\film\film.mkv"
           $mock = Start-Process -FilePath python -ArgumentList "ci\mock_torvia.py","8096" -PassThru -WindowStyle Hidden
           # Wait until it answers
           foreach ($i in 1..40) { try { Invoke-WebRequest "http://127.0.0.1:8096/System/Info/Public" -UseBasicParsing | Out-Null; break } catch { Start-Sleep -Seconds 1 } }
@@ -133,7 +142,7 @@ jobs:
           $env:PHOENIXA_SELFTEST = "torvia"
           $env:PHX_LOG = "$env:RUNNER_TEMP\selftest-torvia.txt"
           $p = Start-Process -FilePath "$app\PHOENIXA.exe" -PassThru
-          if (-not $p.WaitForExit(400000)) { "Timed out"; $p.Kill() }
+          if (-not $p.WaitForExit(600000)) { "Timed out"; $p.Kill() }
           "Exit code: " + $p.ExitCode
           if (Test-Path $env:PHX_LOG) { Get-Content $env:PHX_LOG } else { "No self-test log" }
           Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
