@@ -53,7 +53,7 @@ class ServerAdmin(private val api: JellyfinApi) {
 
     private fun fail(code: Int, body: String): Nothing {
         val msg = runCatching { JSONObject(body).let { it.optString("message").ifBlank { it.optString("title") } } }.getOrNull()
-            ?: body.takeIf { it.isNotBlank() && it.length < 200 && !it.trimStart().startsWith("<") }
+            ?: body.trim().trim('"').takeIf { it.isNotBlank() && it.length < 200 && !it.startsWith("<") }
         throw AdminException(
             msg?.takeIf { it.isNotBlank() } ?: when (code) {
                 401, 403 -> "Only server admins can do this."
@@ -140,15 +140,23 @@ class ServerAdmin(private val api: JellyfinApi) {
 
     suspend fun renameUser(u: AdminUser, name: String) {
         val o = JSONObject(u.raw.toString()).put("Name", name.trim())
-        send("POST", "/Users/${enc(u.id)}", o)
+        sendUser("/Users?userId=${enc(u.id)}", "/Users/${enc(u.id)}", o)
     }
 
-    /** New password ("" = no password) */
-    suspend fun setPassword(id: String, password: String) {
-        // Clear the old one first (works without knowing it), then set the new one
-        runCatching { send("POST", "/Users/${enc(id)}/Password", JSONObject().put("ResetPassword", true)) }
-        if (password.isNotEmpty()) send("POST", "/Users/${enc(id)}/Password", JSONObject().put("CurrentPw", "").put("NewPw", password).put("ResetPassword", false))
+    /** A change to a user, at the address since Jellyfin 10.9 or else the one before */
+    private suspend fun sendUser(path: String, oldPath: String, body: JSONObject) {
+        send("POST", if (api.findOutIfOld()) oldPath else path, body)
     }
+
+    /**
+     * New password ("" = no password; not possible for an admin). For your own account Jellyfin
+     * wants the current one too, for other people's it doesn't.
+     */
+    suspend fun setPassword(id: String, password: String, current: String = "") = sendUser(
+        "/Users/Password?userId=${enc(id)}", "/Users/${enc(id)}/Password",
+        if (password.isEmpty()) JSONObject().put("ResetPassword", true)
+        else JSONObject().put("CurrentPw", current).put("NewPw", password).put("ResetPassword", false),
+    )
 
     /** Sets someone's profile picture (PNG). Jellyfin takes it as base64 text. */
     suspend fun setUserPicture(id: String, png: ByteArray) {
@@ -304,8 +312,9 @@ class ServerAdmin(private val api: JellyfinApi) {
 
     /** The end of a log file (the newest lines) */
     suspend fun logTail(name: String, maxChars: Int = 60_000): String {
-        val t = get("/System/Logs/Log?name=${enc(name)}")
-        return if (t.length > maxChars) "…\n" + t.takeLast(maxChars) else t
+        val (code, t, cut) = api.tail("/System/Logs/Log?name=${enc(name)}", maxChars)
+        if (code !in 200..299) fail(code, t)
+        return if (cut) "…\n$t" else t
     }
 
     // ---------------------------------------------------------------- backups (Jellyfin 10.11+)

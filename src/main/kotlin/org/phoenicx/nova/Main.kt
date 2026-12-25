@@ -241,6 +241,9 @@ fun NovaRoot() {
     fun freshSession() {
         // A different person now: leave any watch party the previous one was in
         if (org.phoenicx.nova.syncplay.SyncPlay.inGroup) org.phoenicx.nova.syncplay.SyncPlay.leave()
+        // Downloads and watch positions this person left waiting
+        runCatching { org.phoenicx.nova.download.Downloads.resumePending() }
+        org.phoenicx.nova.data.WatchPosition.sync()
         homeState = HomeState()
         nav.libraries.value = emptyList()
         nav.torvia.value = null
@@ -261,6 +264,17 @@ fun NovaRoot() {
 
     // Search & Add (Torvia) status as soon as someone is signed in, whatever page opens first
     val onAppPage = nav.current != Screen.Login && nav.current != Screen.Profiles
+    // While Home or a library is on the screen, look every minute for newly added titles
+    val browsing = nav.current.let { it == Screen.Home || it == Screen.Libraries || it is Screen.Lib }
+    LaunchedEffect(prefs.activeKey, browsing) {
+        if (!browsing || !app.api.isLoggedIn) return@LaunchedEffect
+        while (true) {
+            // (Not while a film plays or the window is minimised)
+            val min = ((PlayerHost.mainWindow as? java.awt.Frame)?.extendedState ?: 0) and java.awt.Frame.ICONIFIED != 0
+            if (!PlayerHost.isOpen && !min) org.phoenicx.nova.notify.Push.look()
+            kotlinx.coroutines.delay(60_000)
+        }
+    }
     LaunchedEffect(prefs.activeKey, onAppPage) {
         if (onAppPage && app.api.isLoggedIn && nav.torvia.value == null) nav.refreshTorvia()
     }

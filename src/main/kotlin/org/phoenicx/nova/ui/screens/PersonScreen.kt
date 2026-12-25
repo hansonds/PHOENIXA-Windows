@@ -86,7 +86,9 @@ private fun prettyDate(c: Calendar): String = SimpleDateFormat("d MMMM yyyy", Lo
 
 private fun ageBetween(birth: Calendar, end: Calendar): Int {
     var age = end.get(Calendar.YEAR) - birth.get(Calendar.YEAR)
-    if (end.get(Calendar.DAY_OF_YEAR) < birth.get(Calendar.DAY_OF_YEAR)) age--
+    // By month and day (the day's number in the year shifts in leap years)
+    fun day(c: Calendar) = c.get(Calendar.MONTH) * 100 + c.get(Calendar.DAY_OF_MONTH)
+    if (day(end) < day(birth)) age--
     return age
 }
 

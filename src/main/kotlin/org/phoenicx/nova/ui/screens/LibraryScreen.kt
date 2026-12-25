@@ -94,20 +94,30 @@ fun LibraryScreen(nav: Navigator, lib: Library) {
     }
     val scope2 = androidx.compose.runtime.rememberCoroutineScope()
 
+    // Each full reload gets a number; answers of an older one (another sort order) are thrown away
+    val gen = remember { intArrayOf(0) }
+    // How many titles the server has sent so far
+    val fetched = remember { intArrayOf(cached?.items?.size ?: 0) }
     suspend fun loadMore(reset: Boolean) {
-        if (loading) return
-        if (!reset && total >= 0 && items.size >= total) return
+        if (!reset && (loading || (total >= 0 && fetched[0] >= total))) return
+        if (reset) gen[0]++
+        val mine = gen[0]
         loading = true
         try {
             val s = sorts[sortIdx]
-            val (page, t) = api.libraryItems(lib, s.by, s.order, if (reset) 0 else items.size, 60)
-            items = if (reset) page else items + page
-            total = t
+            val (page, t) = api.libraryItems(lib, s.by, s.order, if (reset) 0 else fetched[0], 60)
+            if (mine != gen[0]) return
+            fetched[0] = if (reset) page.size else fetched[0] + page.size
+            // (Pages can overlap, in random order or when something was just added: show each title once)
+            items = (if (reset) page else items + page).distinctBy { it.id }
+            total = if (page.isEmpty()) fetched[0] else t
             error = null
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            error = e.message
+            if (mine == gen[0]) error = e.message
         } finally {
-            loading = false
+            if (mine == gen[0]) loading = false
         }
     }
 
@@ -156,6 +166,31 @@ fun LibraryScreen(nav: Navigator, lib: Library) {
             delay(80)
             runCatching { restoreRequester.requestFocus() }
             restoreIndex = -1
+        }
+    }
+    // A notification says something was added or removed: show it at once, without losing your place
+    val news = org.phoenicx.nova.notify.Push.news.intValue
+    val newsAtOpen = remember { news }
+    LaunchedEffect(news) {
+        val s = sorts[sortIdx]
+        if (news == newsAtOpen || s.by == "Random") return@LaunchedEffect // (random order would reshuffle the page)
+        repeat(50) { if (loading) delay(100) }
+        val mine = ++gen[0]
+        loading = true
+        try {
+            val (page, t) = api.libraryItems(lib, s.by, s.order, 0, fetched[0].coerceAtLeast(60))
+            if (mine != gen[0]) return@LaunchedEffect
+            val atTop = grid.firstVisibleItemIndex == 0
+            fetched[0] = page.size
+            items = page.distinctBy { it.id }
+            total = t
+            error = null
+            if (atTop) grid.requestScrollToItem(0)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) { // stays as it was; pulling down tries again
+        } finally {
+            if (mine == gen[0]) loading = false
         }
     }
     // Coming back to this page (from the player or another app): fresh watched ticks and progress, same place

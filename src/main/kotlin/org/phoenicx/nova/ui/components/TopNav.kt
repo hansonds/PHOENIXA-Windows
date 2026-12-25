@@ -238,24 +238,6 @@ private fun NavPill(
 }
 
 @Composable
-private fun NavIcon(icon: ImageVector, selected: Boolean, req: FocusRequester?, onClick: () -> Unit) {
-    FocusSurface(onClick = onClick, shape = CircleShape, focusedScale = 1.06f, borderWidth = 0.dp, glow = false, focusRequester = req) { focused ->
-        Box(
-            Modifier.size(40.dp).background(
-                when {
-                    focused -> Nova.Focus
-                    selected -> Nova.Cyan.copy(alpha = 0.25f)
-                    else -> Color.Transparent
-                }
-            ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, null, tint = if (focused) Nova.OnFocus else Nova.Text, modifier = Modifier.size(22.dp))
-        }
-    }
-}
-
-@Composable
 fun Clock(big: Boolean = false) {
     var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) {
@@ -268,9 +250,6 @@ fun Clock(big: Boolean = false) {
         color = Nova.TextDim, maxLines = 1, softWrap = false,
     )
 }
-
-@Suppress("unused")
-private fun Library.isVideo() = collectionType in setOf("movies", "tvshows")
 
 /**
  * Phones: battery level after the clock, with the percentage inside it.

@@ -73,7 +73,7 @@ fun SearchScreen(nav: Navigator) {
         if (query.trim().length < 2) { results = emptyList(); nav.searchResults = emptyList(); return@LaunchedEffect }
         delay(450)
         loading = true
-        results = runCatching { api.search(query.trim()) }.getOrDefault(emptyList())
+        results = org.phoenicx.nova.data.attempt { api.search(query.trim()) }.getOrDefault(emptyList())
         nav.searchResults = results
         searched = query
         loading = false

@@ -53,12 +53,24 @@ class Prefs {
         get() = sp.getBoolean("heroAutoRotate", true)
         set(v) = sp.edit().putBoolean("heroAutoRotate", v).apply()
 
+    /** How many seconds each screensaver picture stays */
+    val saverTimes = listOf(3, 5, 7, 9, 11, 13, 15, 17, 19, 20)
+    var saverSeconds: Int
+        // A time chosen from an earlier version's list becomes the nearest one offered now
+        get() = sp.getInt("saverSeconds", 5).let { s -> saverTimes.minBy { kotlin.math.abs(it - s) } }
+        set(v) = sp.edit().putInt("saverSeconds", v).apply()
+
     /** Only ever direct play (no server transcoding). */
     var directPlayOnly: Boolean
         get() = sp.getBoolean("directOnly", true)
         set(v) = sp.edit().putBoolean("directOnly", v).apply()
 
     /** Last audio language you picked (e.g. "tam"), used for every title */
+    /** The address of a server older than Jellyfin 10.9, when the signed-in one is */
+    var oldServer: String?
+        get() = sp.getString("oldServer", null)
+        set(v) = sp.edit().putString("oldServer", v).apply()
+
     var audioLang: String?
         get() = sp.getString("audioLang", null)
         set(v) = sp.edit().putString("audioLang", v).apply()
@@ -74,6 +86,20 @@ class Prefs {
     fun setSeriesAudio(seriesId: String, lang: String) = sp.edit().putString("sa_$seriesId", lang).apply()
     fun setSeriesSub(seriesId: String, lang: String) = sp.edit().putString("ss_$seriesId", lang).apply()
 
+    /** A second subtitle language to show with every title (null = none), e.g. "ger" */
+    var secondSubLang: String?
+        get() = sp.getString("secondSub", null)
+        set(v) = sp.edit().putString("secondSub", v).apply()
+
+    /** The second subtitle picked for one film or series: its language, or "off" (null = nothing picked) */
+    fun secondSubFor(id: String): String? = sp.getString("s2_$id", null)
+    fun setSecondSubFor(id: String, v: String) = sp.edit().putString("s2_$id", v).apply()
+
+    /** Size, place and colour of the subtitles on this device */
+    var subLook: String?
+        get() = sp.getString("subLook", null)
+        set(v) = sp.edit().putString("subLook", v).apply()
+
     /** Phones: notify when new movies / shows are added (on unless turned off) */
     var notifyNewTitles: Boolean
         get() = sp.getBoolean("notifyNew", true)
@@ -83,11 +109,6 @@ class Prefs {
     var askedNotify: Boolean
         get() = sp.getBoolean("askedNotify", false)
         set(v) = sp.edit().putBoolean("askedNotify", v).apply()
-
-    /** Titles already seen by the new-titles check, per signed-in person */
-    fun seenTitles(): List<String> =
-        sp.getString("seen_${userId ?: ""}", null)?.split(',')?.filter { it.isNotBlank() } ?: emptyList()
-    fun saveSeenTitles(ids: List<String>) = sp.edit().putString("seen_${userId ?: ""}", ids.joinToString(",")).apply()
 
     /** 0 = Small, 1 = Medium, 2 = Large */
     var cardSize: Int

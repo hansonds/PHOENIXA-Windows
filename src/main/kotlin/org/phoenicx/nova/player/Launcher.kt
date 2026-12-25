@@ -22,7 +22,8 @@ object Launcher {
         scope.launch {
             try {
                 val target: Item? = when (item.type) {
-                    "Series" -> api.nextUpForSeries(item.id)
+                    "Series" -> org.phoenicx.nova.data.WatchPosition.unsentEpisode(item.id)?.let { runCatching { api.item(it) }.getOrNull() }
+                        ?: api.nextUpForSeries(item.id)
                         ?: api.episodes(item.id).let { eps -> eps.firstOrNull { !it.played } ?: eps.firstOrNull() }
                     "Season" -> api.episodes(item.seriesId ?: "", item.id).let { eps -> eps.firstOrNull { !it.played } ?: eps.firstOrNull() }
                     else -> item
@@ -31,11 +32,13 @@ object Launcher {
                     Toast.show("Nothing to play")
                     return@launch
                 }
-                val ticks = if (fromStart || target.played) 0L else target.playbackPositionTicks
+                // What this device remembers comes first: the page may still show the position from before
+                val kept = org.phoenicx.nova.data.WatchPosition.resumeMs(target.id)?.times(10_000)
+                val ticks = if (fromStart) 0L else kept ?: if (target.played) 0L else target.playbackPositionTicks
                 // Downloaded on this phone: play the file (no data used); start where you got furthest
                 val local = org.phoenicx.nova.download.Downloads.playable(target.id)
                 if (local != null) {
-                    val startTicks = if (fromStart) 0L else maxOf(ticks, local.resumeMs * 10_000)
+                    val startTicks = if (fromStart) 0L else kept ?: maxOf(ticks, local.resumeMs * 10_000)
                     PlayerActivity.startLocal(context, target.id, startTicks)
                     return@launch
                 }

@@ -121,7 +121,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: (() -> Unit)? = null) {
                 val (secret, code) = api.quickConnectInitiate(base)
                 qcCode = code; qcSecret = secret
             } catch (e: Exception) {
-                error = if (e.message?.contains("401") == true || e.message?.contains("error") == true)
+                error = if ((e as? org.phoenicx.nova.data.ApiException)?.code in listOf(400, 401, 403))
                     "Quick Connect is disabled on this server" else e.message
             } finally {
                 busy = false

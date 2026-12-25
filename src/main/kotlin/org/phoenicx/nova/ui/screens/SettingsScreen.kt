@@ -58,6 +58,21 @@ fun SettingsScreen(nav: Navigator, onSignOut: () -> Unit) {
     var heroRotate by remember { mutableStateOf(prefs.heroAutoRotate) }
     var directOnly by remember { mutableStateOf(prefs.directPlayOnly) }
     var showThemes by remember { mutableStateOf(false) }
+    var pickSecond by remember { mutableStateOf(false) }
+    val secondRowRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    var refocusSecond by remember { mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(refocusSecond) {
+        if (refocusSecond > 0) { kotlinx.coroutines.delay(80); runCatching { secondRowRequester.requestFocus() } }
+    }
+    var pickSaver by remember { mutableStateOf(false) }
+    val saverRowRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    var refocusSaver by remember { mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(refocusSaver) {
+        if (refocusSaver > 0) { kotlinx.coroutines.delay(80); runCatching { saverRowRequester.requestFocus() } }
+    }
+    // Phones: a finger brushing a row while scrolling must not change how videos play, so ask first
+    var pickQuality by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf<Ask?>(null) }
     val themeRowRequester = remember { androidx.compose.ui.focus.FocusRequester() }
     var refocusTheme by remember { mutableIntStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(refocusTheme) {
@@ -98,7 +113,7 @@ fun SettingsScreen(nav: Navigator, onSignOut: () -> Unit) {
                 org.phoenicx.nova.data.AdminApi(app.api).isAdmin()?.let { isAdmin = it; prefs.lastAdmin = it; nav.isAdmin.value = it }
             }
             if (isAdmin) {
-                SettingRow("Dashboard", "Who's watching now, activity, devices, library scan, restart and Torvia", "Open") {
+                SettingRow("Dashboard", "Everything on your server: who's watching, users, libraries, playback, plugins, tasks, logs and Torvia", "Open") {
                     nav.push(Screen.Dashboard)
                 }
             }
@@ -127,14 +142,23 @@ fun SettingsScreen(nav: Navigator, onSignOut: () -> Unit) {
                 "Direct play only",
                 "Always play the original file. Turn off to let the server transcode if a file won't play",
                 if (directOnly) "On" else "Off",
-            ) { directOnly = !directOnly; prefs.directPlayOnly = directOnly }
+            ) {
+                val change = { directOnly = !directOnly; prefs.directPlayOnly = directOnly }
+                if (app.isTv) change() else asking = Ask(
+                    if (directOnly) "Turn off Direct play only?" else "Turn on Direct play only?",
+                    if (directOnly) "The server may then convert a video that won't play as it is." else "Videos will always play as the original file, never converted by the server.",
+                    if (directOnly) "Turn off" else "Turn on", change,
+                )
+            }
             SettingRow(
                 "Streaming quality",
                 "Lower this if playback buffers on a slow connection",
                 if (bitrates[bitrateIdx] == 0) "Maximum" else "${bitrates[bitrateIdx]} Mbps",
             ) {
-                bitrateIdx = (bitrateIdx + 1) % bitrates.size
-                prefs.maxBitrateMbps = bitrates[bitrateIdx]
+                if (app.isTv) {
+                    bitrateIdx = (bitrateIdx + 1) % bitrates.size
+                    prefs.maxBitrateMbps = bitrates[bitrateIdx]
+                } else pickQuality = true
             }
             var sharper by remember { mutableStateOf(prefs.sharperPicture) }
             SettingRow(
@@ -142,8 +166,28 @@ fun SettingsScreen(nav: Navigator, onSignOut: () -> Unit) {
                 "HD films on a bigger screen, with the graphics card's AI upscaling (RTX, newer AMD and Intel). Uses more power. 4K and HDR films stay as they are",
                 if (sharper) "On" else "Off",
             ) { sharper = !sharper; prefs.sharperPicture = sharper }
+            val secondLang = remember(refocusSecond) { prefs.secondSubLang }
+            SettingRow(
+                "Second subtitle",
+                "Show a second language with every video that has it. You can also choose one while watching, under Subtitles",
+                org.phoenicx.nova.data.Lang.name(secondLang) ?: "Off",
+                requester = secondRowRequester,
+            ) { pickSecond = true }
             SettingRow("Auto-play next episode", "Start the next episode when one ends", if (autoNext) "On" else "Off") {
-                autoNext = !autoNext; prefs.autoPlayNext = autoNext
+                val change = { autoNext = !autoNext; prefs.autoPlayNext = autoNext }
+                if (app.isTv) change() else asking = Ask(
+                    if (autoNext) "Turn off Auto-play next episode?" else "Turn on Auto-play next episode?",
+                    if (autoNext) "The next episode won't start on its own." else "The next episode will start when one ends.",
+                    if (autoNext) "Turn off" else "Turn on", change,
+                )
+            }
+            run {
+                val seconds = remember(refocusSaver) { prefs.saverSeconds }
+                SettingRow(
+                    "Screensaver picture time",
+                    "How long each picture stays. The screensaver starts when a video has been paused for a minute",
+                    "$seconds seconds", requester = saverRowRequester,
+                ) { pickSaver = true }
             }
 
             SectionLabel("Appearance")
@@ -236,10 +280,51 @@ fun SettingsScreen(nav: Navigator, onSignOut: () -> Unit) {
             onDismiss = { showThemes = false; refocusTheme++ },
         )
     }
+    if (pickSecond) {
+        val langs = org.phoenicx.nova.data.RemoteSubs.languages
+        val now = prefs.secondSubLang
+        org.phoenicx.nova.ui.components.OptionSheet(
+            title = "Second subtitle",
+            options = listOf(org.phoenicx.nova.ui.components.SheetOption("Off", "Only when you choose one while watching", now == null)) +
+                langs.map { org.phoenicx.nova.ui.components.SheetOption(it.second, "", it.first == now) },
+            onSelect = { i -> prefs.secondSubLang = if (i == 0) null else langs[i - 1].first; pickSecond = false; refocusSecond++ },
+            onDismiss = { pickSecond = false; refocusSecond++ },
+        )
+    }
+    if (pickSaver) {
+        val times = prefs.saverTimes
+        val now = prefs.saverSeconds
+        org.phoenicx.nova.ui.components.OptionSheet(
+            title = "Screensaver picture time",
+            options = times.map { org.phoenicx.nova.ui.components.SheetOption("$it seconds", if (it == 5) "Default" else "", it == now) },
+            onSelect = { i -> prefs.saverSeconds = times[i]; pickSaver = false; refocusSaver++ },
+            onDismiss = { pickSaver = false; refocusSaver++ },
+        )
+    }
+    if (pickQuality) {
+        fun name(i: Int) = if (bitrates[i] == 0) "Maximum" else "${bitrates[i]} Mbps"
+        org.phoenicx.nova.ui.components.OptionSheet(
+            title = "Streaming quality",
+            options = bitrates.indices.map { org.phoenicx.nova.ui.components.SheetOption(name(it), if (it == 0) "Default" else "", it == bitrateIdx) },
+            onSelect = { i ->
+                pickQuality = false
+                if (i != bitrateIdx) asking = Ask("Change streaming quality?", "From ${name(bitrateIdx)} to ${name(i)}.", "Change") {
+                    bitrateIdx = i; prefs.maxBitrateMbps = bitrates[i]
+                }
+            },
+            onDismiss = { pickQuality = false },
+        )
+    }
+    asking?.let { a ->
+        ConfirmDialog(a.title, a.body, a.yes, onConfirm = { a.change(); asking = null }, onDismiss = { asking = null }, icon = Icons.Outlined.CheckCircle)
+    }
     // Drawn over the whole page (not inside the scrolling list, where its user list couldn't be measured)
     if (quickConnect) QuickConnectDialog(onDismiss = { quickConnect = false })
     }
 }
+
+/** A change waiting for your OK */
+private class Ask(val title: String, val body: String, val yes: String, val change: () -> Unit)
 
 @Composable
 private fun SectionLabel(text: String) {
@@ -394,7 +479,8 @@ internal fun QuickConnectDialog(onDismiss: () -> Unit) {
     var pickUser by remember { mutableStateOf(false) }
     val req = remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(120); runCatching { req.requestFocus() }
+        // (Tried a few times: on a slow stick the box may not be ready at once)
+        for (i in 0 until 6) { kotlinx.coroutines.delay(100); if (runCatching { req.requestFocus() }.isSuccess) break }
         users = runCatching { admin.users() }.getOrDefault(emptyList())
     }
     fun go() {
@@ -409,8 +495,15 @@ internal fun QuickConnectDialog(onDismiss: () -> Unit) {
             busy = false
         }
     }
+    // Remote: back on the drop-down after choosing
+    val pickReq = remember { androidx.compose.ui.focus.FocusRequester() }
+    var picked by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(pickUser) {
+        if (pickUser) picked = true
+        else if (picked && app.isTv) { kotlinx.coroutines.delay(80); runCatching { pickReq.requestFocus() } }
+    }
     org.phoenicx.nova.platform.BackHandler { onDismiss() }
-    DialogFrame(onDismiss) {
+    DialogFrame(onDismiss, keepFocus = !pickUser) {
         Text("Quick Connect", style = NovaType.Title, color = Nova.Text)
         Spacer(Modifier.height(6.dp))
         Text("On the TV or other device, choose Quick Connect on the sign-in screen. Type the code it shows here.",
@@ -419,6 +512,7 @@ internal fun QuickConnectDialog(onDismiss: () -> Unit) {
         org.phoenicx.nova.ui.components.NovaTextField(
             code, { v -> code = v.filter { it.isLetterOrDigit() }.take(10).uppercase() }, "Code",
             placeholder = "123456", focusRequester = req,
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
             imeAction = androidx.compose.ui.text.input.ImeAction.Done, onDone = { go() },
         )
         if (users.size > 1) {
@@ -426,7 +520,7 @@ internal fun QuickConnectDialog(onDismiss: () -> Unit) {
             Text("SIGN IN AS", style = NovaType.Caption, color = Nova.TextFaint)
             Spacer(Modifier.height(6.dp))
             // A drop-down: shows who's chosen, tap to pick another user
-            FocusSurface(onClick = { pickUser = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), focusedScale = 1.02f) { focused ->
+            FocusSurface(onClick = { pickUser = true }, focusRequester = pickReq, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), focusedScale = 1.02f) { focused ->
                 Row(
                     Modifier.fillMaxWidth().background(if (focused) Color(0x33FFFFFF) else Color(0x1FFFFFFF))
                         .border(1.dp, Nova.Stroke, RoundedCornerShape(14.dp)).padding(horizontal = 16.dp, vertical = 12.dp),

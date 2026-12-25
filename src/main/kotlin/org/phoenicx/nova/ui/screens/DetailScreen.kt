@@ -136,6 +136,13 @@ fun DetailScreen(nav: Navigator, itemId: String) {
     suspend fun load() = coroutineScope {
         try {
             val it = api.item(itemId)
+            // A subtitle file added meanwhile gives every track a new number: keep what was chosen
+            val old = item?.mediaSources?.getOrNull(srcIdx)?.streams
+            val now = it.mediaSources.getOrNull(srcIdx)?.streams
+            if (old != null && now != null && old != now) {
+                audioSel = org.phoenicx.nova.data.RemoteSubs.renumber(audioSel, old, now)
+                subSel = org.phoenicx.nova.data.RemoteSubs.renumber(subSel, old, now)
+            }
             item = it
             val simD = async { runCatching { api.similar(itemId) }.getOrDefault(emptyList()) }
             val extD = async { if (it.isCollection) emptyList() else runCatching { api.extras(itemId) }.getOrDefault(emptyList()) }
@@ -159,6 +166,10 @@ fun DetailScreen(nav: Navigator, itemId: String) {
     }
 
     LaunchedEffect(itemId) { load() }
+    // The server has just got a newer position: show it on the Resume button
+    val saved = org.phoenicx.nova.data.WatchPosition.version
+    val savedAtOpen = remember { saved }
+    LaunchedEffect(saved) { if (saved != savedAtOpen) load() }
     LifecycleResumeEffect(itemId) {
         // refresh progress after returning from the player
         // (again a moment later: the player tells the server its last position while closing)
@@ -244,7 +255,7 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                             Spacer(Modifier.height(16.dp))
                             MetaRow(it, showEpisode = false, showQuality = false)
                             Spacer(Modifier.height(10.dp))
-                            org.phoenicx.nova.ui.components.QualityChips(it)
+                            org.phoenicx.nova.ui.components.QualityChips(it, source = it.mediaSources.getOrNull(srcIdx))
                             if (it.genres.isNotEmpty()) {
                                 Spacer(Modifier.height(12.dp))
                                 Row(Modifier.phoneScroll(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { it.genres.take(5).forEach { g -> GlassChip(g) } }
@@ -430,7 +441,7 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                                         val e = extras[i]
                                         Column(Modifier.width(UiScale.landscapeWidth.dp)) {
                                             LandscapeCard(
-                                                e.copy(name = e.name),
+                                                e,
                                                 onClick = {
                                                     rememberSpot("extras", i)
                                                     org.phoenicx.nova.player.PlayerActivity.start(context, e.id, 0L)
@@ -457,7 +468,7 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                         Column(Modifier.padding(top = 12.dp)) {
                             SectionTitle("Cast & Crew", Modifier.padding(start = Lay.side))
                             EdgeScroll(Lay.side, Lay.side) {
-                                val people = cast.take(30)
+                                val people = cast.distinctBy { p -> p.id + p.role }.take(30)
                                 val rowState5 = rememberLazyListState(if (back?.first == "cast") (back.second - 1).coerceAtLeast(0) else 0)
                                 org.phoenicx.nova.ui.components.DesktopRow(rowState5) {
                                 LazyRow(
@@ -548,8 +559,7 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                     mediaSourceId = curSrc.id,
                     onAdded = { added ->
                         // Show it in the list and choose it for playback
-                        scope.launch { runCatching { item = api.item(cur.id) } }
-                        subSel = added.index
+                        scope.launch { load(); subSel = added.index }
                         Lang.rememberSubtitle(added.language, off = false, seriesId = cur.seriesId)
                         sheet = null
                         org.phoenicx.nova.platform.Toast.show("Subtitles added")
@@ -739,13 +749,13 @@ private val dlSheet = mutableStateOf<(@Composable () -> Unit)?>(null)
 @Composable
 private fun DownloadButton(item: Item, nextUp: Item?, seasonEpisodes: List<Item>, seasonName: String?) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     @Suppress("UNUSED_VARIABLE") val all by org.phoenicx.nova.download.Downloads.all
     var busy by remember { mutableStateOf(false) }
     fun toast(msg: String) = org.phoenicx.nova.platform.Toast.show(msg, long = true)
     fun start(list: List<Item>) {
         busy = true
-        scope.launch {
+        // Goes on when this page is closed, so a whole season is really queued
+        org.phoenicx.nova.download.Downloads.scope.launch {
             for (e in list) {
                 val err = org.phoenicx.nova.download.Downloads.start(e, null)
                 if (err != null) { toast(err); break }

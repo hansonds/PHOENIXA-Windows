@@ -46,7 +46,7 @@ fun FavoritesScreen(nav: Navigator) {
 
     LaunchedEffect(filter) {
         items = null
-        runCatching { api.favorites(filters[filter].second, 300) }
+        org.phoenicx.nova.data.attempt { api.favorites(filters[filter].second, 300) }
             .onSuccess { items = it; error = null }
             .onFailure { error = it.message; items = emptyList() }
     }

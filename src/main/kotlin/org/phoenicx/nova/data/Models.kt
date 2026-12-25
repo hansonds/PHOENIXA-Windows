@@ -27,6 +27,8 @@ data class MediaStreamInfo(
     val isExternal: Boolean = false,
     val isTextSubtitle: Boolean = false,
     val videoRangeType: String = "",
+    /** Pictures per second (0 = unknown) */
+    val fps: Float = 0f,
 ) {
     /** Human label for HDR formats, or null for SDR */
     val hdrLabel: String?
@@ -44,6 +46,8 @@ data class MediaStreamInfo(
 
     companion object {
         fun parse(s: JSONObject) = MediaStreamInfo(
+            fps = listOf("RealFrameRate", "AverageFrameRate").map { s.optDouble(it, 0.0).toFloat() }
+                .firstOrNull { it in 20f..61f } ?: 0f,
             type = s.optString("Type"),
             codec = s.optString("Codec"),
             displayTitle = s.optString("DisplayTitle"),
@@ -169,15 +173,26 @@ data class Item(
     val extraType: String? = null,
     /** Trailers on the web (YouTube links) */
     val remoteTrailers: List<String> = emptyList(),
+    /** Where the file is on the server (only for people the server tells it to) */
+    val path: String? = null,
 ) {
     val isSeries get() = type == "Series"
     val isEpisode get() = type == "Episode"
     val isCollection get() = type == "BoxSet" || type == "Folder" || type == "CollectionFolder"
-    val isFolderLike get() = type == "Series" || type == "Season" || type == "BoxSet" || type == "CollectionFolder"
 
     val episodeLabel: String?
         get() = if (isEpisode && parentIndexNumber != null && indexNumber != null)
             "S${parentIndexNumber}:E${indexNumber}" else null
+
+    /** For "Recently Added", where a new episode or season stands for its series: that series */
+    val shownSeriesId: String? get() = seriesId?.takeIf { isEpisode || type == "Season" }
+
+    /** "S1 E8 · Forever" (a season: its name) */
+    val episodeLine: String
+        get() = if (!isEpisode) name else listOfNotNull(
+            listOfNotNull(parentIndexNumber?.let { "S$it" }, indexNumber?.let { "E$it" }).joinToString(" ").ifEmpty { null },
+            name.ifEmpty { null },
+        ).joinToString(" · ")
 
     val runtimeMinutes: Int get() = (runTimeTicks / 600_000_000L).toInt()
 
@@ -189,6 +204,13 @@ data class Item(
         }
 
     /** Spoken languages of this title, by name (Malayalam, Tamil…) */
+    /** From the file's name (title page only; [source] = the version chosen there) */
+    fun fileTags(source: MediaSourceInfo? = null): FileTags {
+        val s = source ?: mediaSources.firstOrNull()
+        val own = FileTags.of(s?.name)
+        return if (own.quality.isNotEmpty() || own.languages.isNotEmpty() || mediaSources.size > 1) own else FileTags.of(path)
+    }
+
     val audioLanguages: List<String>
         get() = streams.filter { it.type == "Audio" }.mapNotNull { s ->
             val code = s.language?.trim()?.takeIf { it.isNotEmpty() && !it.equals("und", true) } ?: return@mapNotNull null
@@ -271,6 +293,7 @@ data class Item(
             return Item(
                 id = o.optString("Id"),
                 name = o.optString("Name"),
+                path = o.optStringOrNull("Path"),
                 type = o.optString("Type"),
                 overview = o.optString("Overview", ""),
                 year = if (o.has("ProductionYear")) o.optInt("ProductionYear") else null,

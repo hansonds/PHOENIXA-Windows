@@ -42,7 +42,6 @@ data class TorviaAdminInfo(
     val latestVersion: String?,
     val updateFrom: String?,
     val packageName: String = "Torvia",
-    val lastSync: String?,
     val pushEnabled: Boolean,
     val pushReady: Boolean,
     val pushDevices: Int,
@@ -167,7 +166,6 @@ class AdminApi(private val api: JellyfinApi) {
 
     // ---------- Server ----------
 
-    suspend fun scanAllLibraries() { send("POST", "/Library/Refresh") }
     suspend fun restart() { send("POST", "/System/Restart") }
     suspend fun shutdown() { send("POST", "/System/Shutdown") }
 
@@ -205,27 +203,12 @@ class AdminApi(private val api: JellyfinApi) {
             }
         }
 
-        val last = runCatching {
-            JSONObject(get("/PhoenicxTorBox/Status")).optJSONObject("last")?.let { l ->
-                // The server may name these "message" or "Message"
-                fun k(n: String) = l.s(n).ifBlank { l.s(n.replaceFirstChar { it.uppercase() }) }
-                fun n(x: String) = if (l.has(x)) l.optInt(x) else l.optInt(x.replaceFirstChar { it.uppercase() })
-                val has = l.has("movies") || l.has("Movies")
-                listOfNotNull(
-                    k("message").ifBlank { null },
-                    if (has) "${n("movies")} movies · ${n("shows")} series" else null,
-                    k("finishedUtc").ifBlank { null }?.let { "finished ${ago(it)}" },
-                ).joinToString(" · ")
-            }
-        }.getOrNull()
-
         val push = runCatching { JSONObject(get("/TorviaPush/Admin/Status")) }.getOrNull()
         return TorviaAdminInfo(
             installedVersion = installed,
             latestVersion = latest,
             updateFrom = repo,
             packageName = pkgName,
-            lastSync = last,
             pushEnabled = push?.optBoolean("enabled") == true,
             pushReady = push?.optBoolean("ready") == true,
             pushDevices = push?.optInt("devices") ?: 0,
@@ -238,8 +221,6 @@ class AdminApi(private val api: JellyfinApi) {
         if (!repositoryUrl.isNullOrBlank()) q.append("&repositoryUrl=${enc(repositoryUrl)}")
         send("POST", q.toString())
     }
-
-    suspend fun syncTorvia() { send("POST", "/PhoenicxTorBox/Sync") }
 
     /** Sends the owner's message (everyone when userIds is empty). Returns what the server says happened. */
     suspend fun sendMessage(title: String, message: String, userIds: List<String>): String {

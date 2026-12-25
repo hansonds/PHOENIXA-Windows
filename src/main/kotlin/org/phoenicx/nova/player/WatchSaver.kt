@@ -10,7 +10,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.phoenicx.nova.NovaApp
+import org.phoenicx.nova.data.PlaySelection
 import org.phoenicx.nova.data.PlaybackSource
+import org.phoenicx.nova.data.WatchPosition
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -42,19 +44,30 @@ object WatchSaver {
 
     fun started(itemId: String, src: PlaybackSource, ticks: Long) { inOrder { NovaApp.instance.api.reportStart(itemId, src, ticks) } }
 
+    /**
+     * [unknownLength]: the server doesn't know how long this title is (new TorBox titles). Given a position it would
+     * mark it "watched" straight away, so only say it's playing, and write the position itself.
+     */
     @Synchronized
-    fun progress(itemId: String, src: PlaybackSource, ticks: Long, paused: Boolean) {
+    fun progress(itemId: String, src: PlaybackSource, ticks: Long, paused: Boolean, sel: PlaySelection? = null, unknownLength: Boolean = false) {
         // Slow internet: only the newest waiting one matters
         val mine = ++newest
-        inOrder { if (mine == newest) NovaApp.instance.api.reportProgress(itemId, src, ticks, paused) }
+        inOrder {
+            if (mine != newest) return@inOrder
+            val api = NovaApp.instance.api
+            api.reportProgress(itemId, src, if (unknownLength) null else ticks, paused, sel)
+            if (unknownLength && ticks > 150_000_000L) api.setPosition(itemId, ticks, System.currentTimeMillis())
+        }
     }
 
-    fun stopped(itemId: String, src: PlaybackSource, ms: Long) {
+    /** Tells the server it stopped, then makes sure the place is really there ([src] null: a download, only the place) */
+    fun stopped(itemId: String, src: PlaybackSource?, ms: Long) {
         inOrder {
-            for (n in 1..3) {
+            if (src != null) for (n in 1..3) {
                 if (NovaApp.instance.api.reportStopped(itemId, src, ms.coerceAtLeast(0) * 10_000).isSuccess) break
                 delay(700L * n)
             }
+            if (!WatchPosition.syncNow()) WatchPosition.later()
         }
     }
 

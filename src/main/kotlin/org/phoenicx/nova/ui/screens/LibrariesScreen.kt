@@ -56,6 +56,12 @@ fun LibrariesScreen(nav: Navigator) {
     LaunchedEffect(Unit) {
         if (nav.libraries.value.isEmpty()) runCatching { api.libraries() }.onSuccess { nav.libraries.value = it }
     }
+    // Something was added on the server: a new library or changed picture shows too
+    val news = org.phoenicx.nova.notify.Push.news.intValue
+    val newsAtOpen = androidx.compose.runtime.remember { news }
+    LaunchedEffect(news) {
+        if (news != newsAtOpen) runCatching { api.libraries() }.onSuccess { nav.libraries.value = it }
+    }
     val libs = nav.libraries.value.filter { it.collectionType in setOf("movies", "tvshows", "boxsets", null, "homevideos") }
     // Back from a library: the tile you opened gets the highlight again
     val gf = org.phoenicx.nova.ui.components.rememberGridFocus(nav, "libs", firstOnOpen = true)

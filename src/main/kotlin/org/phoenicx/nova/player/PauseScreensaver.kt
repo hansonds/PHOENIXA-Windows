@@ -40,8 +40,7 @@ import org.phoenicx.nova.NovaApp
 import org.phoenicx.nova.data.Item
 import org.phoenicx.nova.ui.theme.NovaType
 
-/** How long each picture stays, and how long one fades into the next */
-private const val HOLD_MS = 5000L
+/** How long one picture fades into the next */
 private const val FADE_MS = 900
 
 /**
@@ -57,6 +56,7 @@ fun PauseScreensaver() {
     var items by remember { mutableStateOf<List<Item>>(emptyList()) }
     var idx by remember { mutableIntStateOf(0) }
     val show = remember { Animatable(0f) }
+    val hold = remember { app.prefs.saverSeconds * 1000L } // chosen in Settings
     LaunchedEffect(Unit) { show.animateTo(1f, tween(800)) }
 
     // Smaller pictures on low-memory sticks (Fire TV Stick 3rd gen…), where the video already uses most of it
@@ -79,7 +79,7 @@ fun PauseScreensaver() {
             val next = (i + 1) % list.size
             val started = System.currentTimeMillis()
             ready(list[next])
-            delay((HOLD_MS - (System.currentTimeMillis() - started)).coerceAtLeast(0L))
+            delay((hold - (System.currentTimeMillis() - started)).coerceAtLeast(0L))
             i = next; idx = next
         }
     }
@@ -91,7 +91,7 @@ fun PauseScreensaver() {
     ) {
         if (items.isNotEmpty()) {
             Crossfade(targetState = idx, animationSpec = tween(FADE_MS), label = "saver") { k ->
-                Slide(items[k], width)
+                Slide(items[k], width, hold)
             }
         }
         // PHOENIXA's logo (bird above the name), straight on the picture: no shade behind it
@@ -104,11 +104,11 @@ fun PauseScreensaver() {
 }
 
 @Composable
-private fun Slide(item: Item, width: Int) {
+private fun Slide(item: Item, width: Int, hold: Long) {
     val app = NovaApp.instance
     // A slow drift closer (gentle "Ken Burns" motion) for as long as the picture shows
     val zoom = remember { Animatable(1f) }
-    LaunchedEffect(Unit) { zoom.animateTo(1.08f, tween((HOLD_MS + FADE_MS * 2).toInt(), easing = LinearEasing)) }
+    LaunchedEffect(Unit) { zoom.animateTo(1.08f, tween((hold + FADE_MS * 2).toInt(), easing = LinearEasing)) }
     Box(Modifier.fillMaxSize()) {
         AsyncImage(
             model = app.api.backdrop(item, width), contentDescription = null,

@@ -99,6 +99,15 @@ object Downloads {
     val all = mutableStateOf<List<DownloadRec>>(emptyList())
     private var loaded = false
 
+    /** For starting downloads: not tied to the page they were started from */
+    val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+
+    /** Waiting, for the person signed in now (another person's wait until they're back: they need their own sign-in) */
+    internal fun waiting(): List<DownloadRec> {
+        val key = app().prefs.activeKey ?: ""
+        return all.value.filter { it.profileKey == key && (it.state == "queued" || it.state == "downloading") }
+    }
+
     private fun app() = NovaApp.instance
     /** The list of downloads */
     private fun listRoot(): File = File(org.phoenicx.nova.platform.AppDirs.local, "downloads").apply { mkdirs() }
@@ -204,7 +213,7 @@ object Downloads {
     /** App start: carry on with anything still waiting */
     fun resumePending() {
         ensureLoaded()
-        if (all.value.any { it.state == "queued" || it.state == "downloading" }) enqueue()
+        if (waiting().isNotEmpty()) enqueue()
     }
 
     /** Try again after a failure, or download again a title Android removed to free up space */
@@ -228,7 +237,11 @@ object Downloads {
         if (all.value.none { it.id == id }) dir(id).deleteRecursively()
     }
 
-    fun saveResume(id: String, ms: Long) = update(id) { it.copy(resumeMs = ms) }
+    /** (Another profile may have the same title downloaded, with its own place) */
+    fun saveResume(id: String, ms: Long) {
+        val key = app().prefs.activeKey ?: ""
+        update(id) { if (it.profileKey == key) it.copy(resumeMs = ms) else it }
+    }
 
     /** Rebuilds the saved track info into what the player uses */
     fun sourceFor(rec: DownloadRec): PlaybackSource? {
@@ -317,7 +330,7 @@ class DownloadWorker {
         Downloads.ensureLoaded()
         var attempts = 0
         while (isActive) {
-            val next = Downloads.all.value.filter { it.state == "queued" || it.state == "downloading" }.minByOrNull { it.addedAt }
+            val next = Downloads.waiting().minByOrNull { it.addedAt }
                 ?: break
             currentTitle = next.title
             try {
@@ -392,7 +405,7 @@ class DownloadWorker {
                             if (save) lastSave = now
                             Downloads.update(id, persist = save) { it.copy(doneBytes = have) }
                             val pct = if (total > 0) ((have * 100) / total).toInt() else 0
-                            val waiting = Downloads.all.value.count { r -> r.id != id && (r.state == "queued" || r.state == "downloading") }
+                            val waiting = Downloads.waiting().count { r -> r.id != id }
                             val text = buildString {
                                 append(if (total > 0) "$pct% · ${formatSize(have)} of ${formatSize(total)}" else formatSize(have))
                                 append(" · ${formatSize(speed)}/s")

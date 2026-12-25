@@ -20,6 +20,21 @@ object RemoteSubs {
     const val NOT_ALLOWED =
         "Your account isn't allowed to download subtitles. The server owner can turn on \"Allow subtitle management\" for you (Dashboard → Users)."
 
+    /** All sound and subtitle tracks after the last download, with their new numbers */
+    var streamsNow: List<MediaStreamInfo> = emptyList()
+        private set
+
+    private fun same(s: MediaStreamInfo) = listOf(s.type, s.isExternal, s.language, s.title, s.displayTitle, s.codec)
+
+    /** The number track [index] of [old] has in [now] (Jellyfin gives new numbers when a subtitle file is added) */
+    fun renumber(index: Int?, old: List<MediaStreamInfo>, now: List<MediaStreamInfo>): Int? {
+        if (index == null || index < 0) return index
+        val s = old.firstOrNull { it.index == index } ?: return index
+        // Tracks inside the file keep their order; files next to it are found by what they are
+        val was = old.filter { it.type == s.type && it.isExternal == s.isExternal && (!s.isExternal || same(it) == same(s)) }.indexOf(s)
+        return now.filter { it.type == s.type && it.isExternal == s.isExternal && (!s.isExternal || same(it) == same(s)) }.getOrNull(was)?.index ?: index
+    }
+
     /** Results (best first), or an error message */
     suspend fun search(itemId: String, lang3: String): Pair<List<Result>, String?> {
         val api = NovaApp.instance.api
@@ -51,8 +66,9 @@ object RemoteSubs {
      */
     suspend fun download(itemId: String, mediaSourceId: String?, sub: Result): Pair<MediaStreamInfo?, String?> {
         val api = NovaApp.instance.api
-        val before = runCatching { api.item(itemId) }.getOrNull()
-            ?.mediaSources?.flatMap { it.subtitleStreams }?.map { it.index }?.toSet() ?: emptySet()
+        val old = runCatching { api.item(itemId) }.getOrNull()?.mediaSources
+            ?.let { l -> l.firstOrNull { it.id == mediaSourceId } ?: l.firstOrNull() }?.streams ?: emptyList()
+        val before = old.filter { it.type == "Subtitle" && it.isExternal }.groupingBy(::same).eachCount()
         val (code, _) = runCatching {
             api.raw("POST", "/Items/$itemId/RemoteSearch/Subtitles/${org.phoenicx.nova.platform.Uri.encode(sub.id)}")
         }.getOrElse { e -> return null to (e.message ?: "Couldn't reach the server") }
@@ -63,8 +79,10 @@ object RemoteSubs {
             delay(1000)
             val fresh = runCatching { api.item(itemId) }.getOrNull() ?: return@repeat
             val src = fresh.mediaSources.firstOrNull { it.id == mediaSourceId } ?: fresh.mediaSources.firstOrNull()
-            val added = src?.subtitleStreams?.filter { it.index !in before }?.maxByOrNull { it.index }
-            if (added != null) return added to null
+            // (Not by number: a new file gets the first number and moves all the others up)
+            val now = src?.subtitleStreams?.filter { it.isExternal } ?: emptyList()
+            val added = now.groupBy(::same).entries.firstOrNull { (k, l) -> l.size > (before[k] ?: 0) }?.value?.last()
+            if (added != null) { streamsNow = src!!.streams; return added to null }
         }
         return null to "Downloaded, but the server is still adding it. Try again in a minute."
     }

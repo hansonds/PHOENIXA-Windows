@@ -1,21 +1,63 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package org.phoenicx.nova.ui.screens
 
+import androidx.compose.ui.focus.onFocusChanged
+import org.phoenicx.nova.platform.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddAPhoto
+import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -25,82 +67,59 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lan
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PhoneAndroid
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.ToggleOff
 import androidx.compose.material.icons.outlined.ToggleOn
 import androidx.compose.material.icons.outlined.Tune
-
-import org.phoenicx.nova.platform.BackHandler
-import org.phoenicx.nova.data.LibProvider
-import org.phoenicx.nova.data.LibraryForm
-import org.phoenicx.nova.data.VirtualFolder
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.AddAPhoto
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Devices
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Pause
-import androidx.compose.material.icons.outlined.PhoneAndroid
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.PowerSettingsNew
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,9 +130,12 @@ import org.phoenicx.nova.NovaApp
 import org.phoenicx.nova.data.ActivityEntry
 import org.phoenicx.nova.data.AdminApi
 import org.phoenicx.nova.data.DeviceEntry
+import org.phoenicx.nova.data.LibProvider
+import org.phoenicx.nova.data.LibraryForm
 import org.phoenicx.nova.data.NowPlaying
 import org.phoenicx.nova.data.ServerUser
 import org.phoenicx.nova.data.TorviaAdminInfo
+import org.phoenicx.nova.data.VirtualFolder
 import org.phoenicx.nova.ui.Navigator
 import org.phoenicx.nova.ui.Screen
 import org.phoenicx.nova.ui.components.CenterMessage
@@ -179,38 +201,136 @@ fun DashboardScreen(nav: Navigator) {
     }
     val shown = sections.firstOrNull { it.id == tab }?.id ?: 0
 
-    Column(Modifier.fillMaxSize()) {
-        TopNav(nav, Screen.Dashboard)
-        if (Lay.phone) {
-            PageHeader("Dashboard", "Server admin") {}
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Lay.side), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                sections.forEach { sec -> SortChip(sec.title, shown == sec.id) { tab = sec.id } }
-            }
-            Spacer(Modifier.height(8.dp))
-            Box(Modifier.weight(1f)) { DashContent(shown, torvia, { tab = it }) { torviaReload++ } }
-        } else {
-            Row(Modifier.fillMaxSize()) {
-                // The side menu
-                Column(
-                    Modifier.padding(start = Lay.side, top = 4.dp, bottom = 16.dp).width(236.dp).fillMaxHeight()
-                        .clip(RoundedCornerShape(22.dp)).background(Color(0x14FFFFFF)).border(1.dp, Nova.Stroke, RoundedCornerShape(22.dp))
-                        .verticalScroll(rememberScrollState()).padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text("DASHBOARD", style = NovaType.Caption, color = Nova.TextFaint, modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 8.dp))
-                    sections.forEach { sec ->
-                        SideItem(sec, shown == sec.id) { tab = sec.id; if (sec.id == 14) DashMemory.torviaPart = 0 }
-                        if (sec.id == 14) torviaParts.forEachIndexed { i, name ->
-                            if (i > 0) SideSubItem(name, shown == 14 && DashMemory.torviaPart == i) { DashMemory.torviaPart = i; tab = 14 }
+    // Dialogs are drawn over the whole page (not just the part they belong to)
+    val pageScope = rememberCoroutineScope()
+    val overlays = remember { OverlayHost(FocusRequester(), pageScope) }
+    CompositionLocalProvider(LocalOverlays provides overlays) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().then(if (isTv) Modifier.onFocusChanged { overlays.pageHasFocus = it.hasFocus }.focusRequester(overlays.page).focusGroup() else Modifier)) {
+                TopNav(nav, Screen.Dashboard)
+                if (Lay.phone) {
+                    PageHeader("Dashboard", null) {}
+                    val chips = rememberLazyListState()
+                    val at = sections.indexOfFirst { it.id == shown }
+                    // Opened from the Overview: bring its name into view in the row
+                    LaunchedEffect(at) { if (at >= 0) chips.animateScrollToItem((at - 1).coerceAtLeast(0)) }
+                    LazyRow(state = chips, contentPadding = PaddingValues(horizontal = Lay.side), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(sections, key = { it.id }) { sec -> SortChip(sec.title, shown == sec.id) { tab = sec.id } }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Box(Modifier.weight(1f)) { DashContent(shown, torvia, { tab = it }) { torviaReload++ } }
+                } else {
+                    Row(Modifier.fillMaxSize()) {
+                        // TV and tablets on their side: the side menu
+                        Column(
+                            Modifier.padding(start = Lay.side, top = 4.dp, bottom = 16.dp).width(216.dp).fillMaxHeight()
+                                .clip(RoundedCornerShape(22.dp)).background(Color(0x14FFFFFF)).border(1.dp, Nova.Stroke, RoundedCornerShape(22.dp))
+                                .verticalScroll(rememberScrollState()).padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text("DASHBOARD", style = NovaType.Caption, color = Nova.TextFaint, modifier = Modifier.padding(start = 12.dp, top = 6.dp, bottom = 8.dp))
+                            sections.forEach { sec ->
+                                SideItem(sec, shown == sec.id) { tab = sec.id; if (sec.id == 14) DashMemory.torviaPart = 0 }
+                                if (sec.id == 14) torviaParts.forEachIndexed { i, name ->
+                                    if (i > 0) SideSubItem(name, shown == 14 && DashMemory.torviaPart == i) { DashMemory.torviaPart = i; tab = 14 }
+                                }
+                            }
                         }
+                        Spacer(Modifier.width(16.dp))
+                        Box(Modifier.weight(1f).fillMaxHeight()) { DashContent(shown, torvia, { tab = it }) { torviaReload++ } }
                     }
                 }
-                Spacer(Modifier.width(20.dp))
-                Box(Modifier.weight(1f).fillMaxHeight()) { DashContent(shown, torvia, { tab = it }) { torviaReload++ } }
+            }
+            overlays.list.forEach { o -> Box(Modifier.fillMaxSize().imePadding()) { o() } }
+        }
+    }
+}
+
+private class OverlayHost(val page: FocusRequester, val scope: kotlinx.coroutines.CoroutineScope) {
+    var pageHasFocus = false
+    val list = mutableStateListOf<@Composable () -> Unit>()
+}
+private val LocalOverlays = staticCompositionLocalOf<OverlayHost?> { null }
+
+/** Shows a dialog over the whole Dashboard, above whatever part of it asked for it */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+@Composable
+private fun Overlay(content: @Composable () -> Unit) {
+    val host = LocalOverlays.current ?: return
+    val latest = rememberUpdatedState(content)
+    DisposableEffect(host) {
+        val shown: @Composable () -> Unit = { latest.value() }
+        // Remote: remember what was highlighted, to go back to it when the dialog closes
+        if (isTv) runCatching { host.page.saveFocusedChild() }
+        host.list.add(shown)
+        onDispose {
+            host.list.remove(shown)
+            if (isTv && host.list.isEmpty()) host.scope.launch {
+                // Back to what was highlighted, else somewhere on the page. The closing box may hold on to the
+                // highlight for a moment (slow sticks), so try until the page really has it.
+                for (i in 0 until 15) {
+                    delay(80)
+                    if (host.pageHasFocus || host.list.isNotEmpty()) break
+                    if (i < 8) runCatching { host.page.restoreFocusedChild() }
+                    delay(20)
+                    if (!host.pageHasFocus && i >= 3) runCatching { host.page.requestFocus() }
+                }
             }
         }
     }
 }
+
+/** "Are you sure?" over the whole page */
+@Composable
+private fun Ask(
+    title: String, body: String, confirmText: String, onConfirm: () -> Unit, onDismiss: () -> Unit, icon: ImageVector = Icons.Outlined.DeleteOutline,
+) = Overlay { ConfirmDialog(title, body, confirmText, onConfirm, onDismiss, icon) }
+
+/** Remote: the highlight starts on this when a page inside the Dashboard opens (or on what was opened, when coming back) */
+@Composable
+private fun startFocus(on: Boolean = true): FocusRequester {
+    val req = remember { FocusRequester() }
+    if (isTv && on) LaunchedEffect(Unit) { repeat(8) { delay(50); if (runCatching { req.requestFocus() }.isSuccess) return@LaunchedEffect } }
+    return req
+}
+
+// ---------- This device ----------
+
+private fun toast(text: String) = org.phoenicx.nova.platform.Toast.show(text)
+private fun copyText(text: String) { org.phoenicx.nova.platform.Os.copy(text) }
+private fun openUrl(url: String) { org.phoenicx.nova.platform.Os.openUrl(url) }
+
+private val isTv get() = NovaApp.instance.isTv
+
+/** Space at the left of a part's content: phones have no side menu there */
+private val startPad get() = if (Lay.phone) Lay.side else 4.dp
+
+/** How tall a list inside a dialog may get */
+@Composable
+private fun dialogListHeight() = with(androidx.compose.ui.platform.LocalDensity.current) {
+    (org.phoenicx.nova.ui.theme.LocalWindowSizePx.current.height * 0.38f).toDp().coerceAtLeast(160.dp)
+}
+
+/** Buttons side by side; they continue on the next line when there isn't room */
+@Composable
+private fun Buttons(gap: androidx.compose.ui.unit.Dp = 10.dp, content: @Composable () -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(gap)) { content() }
+}
+
+/** A text box with its button beside it (below it on phones) */
+@Composable
+private fun FieldAndButton(field: @Composable () -> Unit, button: @Composable () -> Unit) {
+    if (Lay.phone) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { field(); button() }
+    else Row(verticalAlignment = Alignment.Bottom) {
+        Box(Modifier.weight(1f)) { field() }
+        Spacer(Modifier.width(10.dp))
+        button()
+    }
+}
+
+/** Facts to read: on a TV the remote can land on it, so the page scrolls to it */
+@Composable
+private fun InfoPanel(content: @Composable ColumnScope.() -> Unit) { if (isTv) FocusCard(content) else Panel(content = content) }
 
 private data class DashSection(val id: Int, val title: String, val icon: ImageVector)
 
@@ -301,7 +421,7 @@ private fun Note(text: String?, ok: Boolean = true) {
     Text(text, style = NovaType.Body, color = if (ok) Nova.Cyan else Nova.Rose, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
 }
 
-private fun listPadding() = PaddingValues(start = Lay.side, end = Lay.side, top = 6.dp, bottom = Lay.listBottom(80.dp))
+private fun listPadding() = PaddingValues(start = startPad, end = Lay.side, top = 6.dp, bottom = Lay.listBottom(80.dp))
 
 private fun deviceIcon(app: String, device: String): ImageVector {
     val t = (app + " " + device).lowercase()
@@ -445,14 +565,16 @@ private fun DevicesTab() {
             l == null -> NovaLoader()
             else -> LazyColumn(contentPadding = listPadding(), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxSize()) {
                 item { Note(notice?.first, notice?.second ?: true) }
-                items(l, key = { it.id }) { d ->
+                // (One device can be listed once for each person who used it)
+                items(l.size, key = { i -> l[i].id + "|" + i }) { i ->
+                    val d = l[i]
                     DeviceRow(d, mine = d.id == myId, onRename = { renaming = d }, onRemove = { removing = d })
                 }
             }
         }
 
         removing?.let { d ->
-            ConfirmDialog(
+            Ask(
                 title = "Remove ${d.customName.ifBlank { d.name }}?",
                 body = "This signs ${d.userName.ifBlank { "the user" }} out on that device. They can sign in again later.",
                 confirmText = "Remove",
@@ -533,7 +655,7 @@ private fun SmallIconButton(icon: ImageVector, onClick: () -> Unit) {
 private fun RenameDialog(
     current: String, onDismiss: () -> Unit, title: String = "Rename",
     hint: String = "", onSave: (String) -> Unit,
-) {
+)= Overlay {
     var name by remember { mutableStateOf(current) }
     val req = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(100); runCatching { req.requestFocus() } }
@@ -544,79 +666,9 @@ private fun RenameDialog(
         Spacer(Modifier.height(14.dp))
         NovaTextField(name, { name = it.take(60) }, "Name", focusRequester = req, imeAction = ImeAction.Done, onDone = { onSave(name) })
         Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Buttons(12.dp) {
             NovaButton("Save", Icons.Outlined.Edit, primary = true) { onSave(name) }
             NovaButton("Cancel", onClick = onDismiss)
-        }
-    }
-}
-
-// ---------- Server ----------
-
-@Composable
-private fun ServerTab() {
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    var confirm by remember { mutableStateOf<String?>(null) }   // "restart" or "shutdown"
-
-    fun run(okText: String, block: suspend () -> Unit) {
-        if (busy) return
-        busy = true
-        scope.launch {
-            notice = runCatching { block() }.fold({ okText to true }, { (it.message ?: "It didn't work.") to false })
-            busy = false
-        }
-    }
-
-    Box(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.padding(horizontal = Lay.side).widthIn(max = 760.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Label("Libraries")
-            Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Outlined.VideoLibrary, null, tint = Nova.Cyan, modifier = Modifier.size(26.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("Scan all libraries", style = NovaType.Section, color = Nova.Text)
-                        Text("Finds new, changed and removed files in every library", style = NovaType.Label, color = Nova.TextDim)
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                NovaButton("Scan now", Icons.Outlined.Refresh, primary = true) {
-                    run("Scanning started. New titles show up in a few minutes.") { admin.scanAllLibraries() }
-                }
-            }
-
-            Label("Power")
-            Panel {
-                Text("Restart or shut down the server", style = NovaType.Section, color = Nova.Text)
-                Text("Everyone watching right now is stopped. After shutting down, the server has to be started again on the machine it runs on.",
-                    style = NovaType.Label, color = Nova.TextDim)
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    NovaButton("Restart", Icons.Outlined.RestartAlt) { confirm = "restart" }
-                    NovaButton("Shut down", Icons.Outlined.PowerSettingsNew) { confirm = "shutdown" }
-                }
-            }
-            if (busy) Box(Modifier.size(56.dp)) { NovaLoader() }
-            Note(notice?.first, notice?.second ?: true)
-            Spacer(Modifier.height(Lay.listBottom(60.dp)))
-        }
-
-        when (confirm) {
-            "restart" -> ConfirmDialog(
-                "Restart the server?", "Playback stops for everyone for about a minute while the server restarts.", "Restart",
-                onConfirm = { confirm = null; run("The server is restarting. It's back in about a minute.") { admin.restart() } },
-                onDismiss = { confirm = null }, icon = Icons.Outlined.RestartAlt,
-            )
-            "shutdown" -> ConfirmDialog(
-                "Shut down the server?", "Nobody can watch until the server is started again on the machine it runs on.", "Shut down",
-                onConfirm = { confirm = null; run("The server is shutting down.") { admin.shutdown() } },
-                onDismiss = { confirm = null }, icon = Icons.Outlined.PowerSettingsNew,
-            )
         }
     }
 }
@@ -629,7 +681,7 @@ private fun TorviaTab(t: TorviaAdminInfo, reload: () -> Unit) {
     var part by DashMemory::torviaPart
     val st = remember { TorviaEdit() }
     LaunchedEffect(Unit) { st.load() }
-    androidx.compose.runtime.DisposableEffect(st) {
+    DisposableEffect(st) {
         TorviaHook.setAndSave = { m -> m.forEach { (k, v) -> st.set(k, v) }; st.save() }
         onDispose { TorviaHook.setAndSave = null }
     }
@@ -641,14 +693,14 @@ private fun TorviaTab(t: TorviaAdminInfo, reload: () -> Unit) {
             }
         }
         // On a wide window the side menu lists these under Torvia
-        if (Lay.phone) Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (Lay.phone) Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = startPad, end = Lay.side, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             torviaParts.forEachIndexed { i, n ->
                 SortChip(n, part == i) { part = i }
             }
         }
-        StatusLine(st.status)
+        Box(Modifier.padding(start = startPad)) { StatusLine(st.status) }
         if (st.cfg == null) {
-            if (st.loadError != null) Note(st.loadError, false)
+            if (st.loadError != null) Box(Modifier.padding(start = startPad)) { Note(st.loadError, false) }
             else Box(Modifier.size(56.dp)) { NovaLoader() }
             return@Column
         }
@@ -705,7 +757,7 @@ private class TorviaEdit {
 @Composable
 private fun SaveBar(st: TorviaEdit) {
     if (!st.dirty) return
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Buttons(12.dp) {
         NovaButton("Save settings", Icons.Outlined.Save, primary = true) { st.save() }
         NovaButton("Undo changes", Icons.AutoMirrored.Outlined.Undo) { st.changes.clear() }
     }
@@ -717,7 +769,7 @@ private fun CopyButton(text: String, label: String = "Copy") {
     var done by remember { mutableStateOf(false) }
     LaunchedEffect(done) { if (done) { delay(1500); done = false } }
     NovaButton(if (done) "Copied ✓" else label, Icons.Outlined.ContentCopy, compact = true) {
-        org.phoenicx.nova.platform.Os.copy(text); done = true
+        copyText(text); done = true
     }
 }
 
@@ -753,7 +805,7 @@ private fun TorviaOverview(st: TorviaEdit) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 listOf("Movies", "Shows", "Episodes").forEach { k ->
                     Panel(Modifier.weight(1f)) {
-                        Text(if (finished != null) "%,d".format(last?.int(k) ?: 0) else "—", style = NovaType.Title.copy(fontSize = 28.sp), color = Nova.Text)
+                        Text(if (finished != null) "%,d".format(last?.int(k) ?: 0) else "—", style = NovaType.Title.copy(fontSize = if (Lay.phone) 19.sp else 26.sp), color = Nova.Text, maxLines = 1)
                         Text(if (k == "Shows") "Series" else k, style = NovaType.Label, color = Nova.TextDim)
                     }
                 }
@@ -773,7 +825,7 @@ private fun TorviaOverview(st: TorviaEdit) {
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Buttons(12.dp) {
                     NovaButton("Sync now", Icons.Outlined.Sync, primary = true) {
                         scope.act(syncStatus, "Sync started. New titles show up when it's done.", after = { syncing++ }) { st.api.sync() }
                     }
@@ -792,11 +844,13 @@ private fun TorviaOverview(st: TorviaEdit) {
             s?.objOf("stats")?.let { stt ->
                 val month = stt.long("MonthBytes")
                 val hours = Math.round(stt.long("MonthSeconds") / 360.0) / 10.0
-                val now = java.time.LocalDate.now()
-                val monthName = now.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault()) + " " + now.year
-                val next = now.withDayOfMonth(1).plusMonths(1)
+                val loc = java.util.Locale.getDefault()
+                val monthName = java.text.SimpleDateFormat("LLLL yyyy", loc).format(java.util.Date())
+                val nextMonth = java.text.SimpleDateFormat("d MMMM", loc).format(
+                    java.util.Calendar.getInstance().apply { set(java.util.Calendar.DAY_OF_MONTH, 1); add(java.util.Calendar.MONTH, 1) }.time
+                )
                 Label("Bandwidth saved · $monthName")
-                Panel {
+                InfoPanel {
                     Text(size(month * 2), style = NovaType.Title.copy(fontSize = 32.sp), color = Nova.Cyan)
                     Text("Server traffic avoided by streaming straight from TorBox", style = NovaType.Label, color = Nova.TextDim)
                     Spacer(Modifier.height(10.dp))
@@ -805,7 +859,7 @@ private fun TorviaOverview(st: TorviaEdit) {
                     KeyValue("Total", size(month * 2), Nova.Cyan)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "${stt.int("MonthPlays") ?: 0} plays · $hours h watched · starts from zero on ${next.dayOfMonth} ${next.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.getDefault())}",
+                        "${stt.int("MonthPlays") ?: 0} plays · $hours h watched · starts from zero on $nextMonth",
                         style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint,
                     )
                 }
@@ -836,7 +890,7 @@ private fun TorviaOverview(st: TorviaEdit) {
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(name, style = NovaType.Button, color = Nova.Text)
-                                Text(path, style = NovaType.Label.copy(fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = Nova.TextDim)
+                                Text(path, style = NovaType.Label.copy(fontSize = 12.sp, fontFamily = FontFamily.Monospace), color = Nova.TextDim)
                             }
                             CopyButton(path)
                         }
@@ -851,7 +905,7 @@ private fun TorviaOverview(st: TorviaEdit) {
                             modifier = Modifier.clip(RoundedCornerShape(8.dp)).then(Modifier.padding(2.dp)),
                         )
                         NovaButton(if (open) "Hide" else "Show them", compact = true) { open = !open }
-                        if (open) Text(skipped.joinToString("\n"), style = NovaType.Label.copy(fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = Nova.TextDim)
+                        if (open) Text(skipped.joinToString("\n"), style = NovaType.Label.copy(fontSize = 12.sp, fontFamily = FontFamily.Monospace), color = Nova.TextDim)
                     }
                 }
             }
@@ -922,8 +976,8 @@ private fun TorviaLibrary(st: TorviaEdit) {
                 Spacer(Modifier.height(10.dp))
                 NovaTextField(st.s("TimeZone"), { st.set("TimeZone", it.trim()) }, "Time zone", placeholder = "e.g. Asia/Kolkata or +05:30 (empty = the server's clock)", imeAction = ImeAction.Done)
                 Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Used for the daily add limit and the monthly counter.", style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint, modifier = Modifier.weight(1f))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Used for the daily add limit and the monthly counter.", style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint)
                     NovaButton("Use my time zone (${java.util.TimeZone.getDefault().id})", compact = true) { st.set("TimeZone", java.util.TimeZone.getDefault().id) }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -942,17 +996,12 @@ private fun TorviaLibrary(st: TorviaEdit) {
             ToggleRow("Nearest TorBox server for each viewer", "Your TorBox CDN setting must be on Auto.", st.b("NearestServerPerViewer")) { st.set("NearestServerPerViewer", it) }
             NovaTextField(st.s("PublicServerUrl"), { st.set("PublicServerUrl", it.trim()) }, "Public server address", placeholder = "e.g. https://jellyfin.example.com (leave empty unless videos don't start behind a reverse proxy)", imeAction = ImeAction.Done)
             Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Check playback", style = NovaType.Section, color = Nova.Text)
-                        Text("Tests each step with one title. Can take up to a minute.", style = NovaType.Label, color = Nova.TextDim)
-                    }
-                    NovaButton("Check playback", Icons.Outlined.PlayCircleOutline, compact = true) {
-                        steps = emptyList()
-                        scope.act(checkSt, null) {
-                            steps = st.api.checkPlayback().arr("steps").objects()
-                        }
-                    }
+                Text("Check playback", style = NovaType.Section, color = Nova.Text)
+                Text("Tests each step with one title. Can take up to a minute.", style = NovaType.Label, color = Nova.TextDim)
+                Spacer(Modifier.height(10.dp))
+                NovaButton("Check playback", Icons.Outlined.PlayCircleOutline, compact = true) {
+                    steps = emptyList()
+                    scope.act(checkSt, null) { steps = st.api.checkPlayback().arr("steps").objects() }
                 }
                 StatusLine(checkSt)
                 steps.forEach { x ->
@@ -1020,10 +1069,10 @@ private fun TorviaSearchPart(st: TorviaEdit) {
                     }
                     Spacer(Modifier.height(10.dp))
                     val web = st.api.base(st.s("PublicServerUrl")) + "/TorviaSearch/Web"
-                    Text(web, style = NovaType.Label.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp), color = Nova.TextDim)
+                    Text(web, style = NovaType.Label.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp), color = Nova.TextDim)
                     Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        NovaButton("Open the web page", Icons.Outlined.Search, compact = true) { org.phoenicx.nova.platform.Os.openUrl(web) }
+                    Buttons(10.dp) {
+                        NovaButton("Open the web page", Icons.Outlined.Search, compact = true) { openUrl(web) }
                         CopyButton(web, "Copy link")
                     }
                 }
@@ -1052,7 +1101,7 @@ private fun TorviaSearchPart(st: TorviaEdit) {
                 ToggleRow("Every user on this server", "", st.b("AllowAllUsers")) { st.set("AllowAllUsers", it) }
                 if (!st.b("AllowAllUsers")) {
                     val allowed = st.ids("AllowedUserIds")
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         users.forEach { u ->
                             val on = u.isAdmin || allowed.any { sameId(it, u.id) }
                             SortChip((if (on) "✓ " else "") + u.name + if (u.isAdmin) " · admin" else "", on) {
@@ -1112,7 +1161,7 @@ private fun TorviaSearchPart(st: TorviaEdit) {
                 }
             }
             removeAsk?.let { a ->
-                ConfirmDialog(
+                Ask(
                     "Remove this add?", "\"${a.str("name").ifBlank { a.str("title") }}\" is removed, and deleted from TorBox when nobody else needs it.", "Remove",
                     onConfirm = {
                         removeAsk = null
@@ -1252,9 +1301,9 @@ private fun TorviaPushPart(st: TorviaEdit, t: TorviaAdminInfo) {
                         }
                     }
                     Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Buttons(10.dp) {
                         CopyButton("org.phoenicx.nova", "Copy package name")
-                        NovaButton("Open Firebase console", compact = true) { org.phoenicx.nova.platform.Os.openUrl("https://console.firebase.google.com") }
+                        NovaButton("Open Firebase console", compact = true) { openUrl("https://console.firebase.google.com") }
                     }
                     Text(
                         "Each server owner makes their own free Firebase project; PHOENIXA picks up the settings from the server it's signed in to. Phones need Google Play services (Fire TV doesn't have them).",
@@ -1346,7 +1395,7 @@ private fun TorviaVersion(t: TorviaAdminInfo, reload: () -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Buttons(12.dp) {
             when {
                 needsRestart -> NovaButton("Restart server", Icons.Outlined.RestartAlt, primary = true) { confirmRestart = true }
                 newer -> NovaButton("Update to ${t.latestVersion}", Icons.Outlined.SystemUpdate, primary = true) {
@@ -1362,7 +1411,7 @@ private fun TorviaVersion(t: TorviaAdminInfo, reload: () -> Unit) {
     Note(notice?.first, notice?.second ?: true)
     Text("Torvia: made by Hanson D · phoenicx.org", style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint, modifier = Modifier.padding(start = 4.dp))
 
-    if (confirmRestart) ConfirmDialog(
+    if (confirmRestart) Ask(
         "Restart the server?", "Playback stops for everyone for about a minute while the server restarts.", "Restart",
         onConfirm = {
             confirmRestart = false
@@ -1433,15 +1482,23 @@ private fun MessageComposer(t: TorviaAdminInfo) {
 
 private val full get() = org.phoenicx.nova.data.ServerAdmin(NovaApp.instance.api)
 
-/** A section's title, a short line about it, and buttons on the right */
+/** A section's title, a short line about it, and its buttons (on the right; below on phones) */
 @Composable
-private fun SectionTop(title: String, sub: String, actions: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(end = Lay.side, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun SectionTop(title: String, sub: String, actions: (@Composable () -> Unit)? = null) {
+    if (Lay.phone) Column(Modifier.fillMaxWidth().padding(start = startPad, end = Lay.side, bottom = 12.dp)) {
+        Text(title, style = NovaType.Title.copy(fontSize = 20.sp), color = Nova.Text)
+        Text(sub, style = NovaType.Label, color = Nova.TextDim)
+        if (actions != null) { Spacer(Modifier.height(10.dp)); Buttons { actions() } }
+    }
+    else Row(Modifier.fillMaxWidth().padding(start = startPad, end = Lay.side, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = NovaType.Title.copy(fontSize = 26.sp), color = Nova.Text)
-            Text(sub, style = NovaType.Label, color = Nova.TextDim)
+            Text(title, style = NovaType.Title.copy(fontSize = 22.sp), color = Nova.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, style = NovaType.Label, color = Nova.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
+        if (actions != null) {
+            Spacer(Modifier.width(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
+        }
     }
 }
 
@@ -1449,7 +1506,8 @@ private fun SectionTop(title: String, sub: String, actions: @Composable () -> Un
 @Composable
 private fun SectionBody(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(end = Lay.side, bottom = Lay.listBottom(60.dp)),
+        Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())
+            .padding(start = startPad, top = 2.dp, end = Lay.side, bottom = Lay.listBottom(60.dp)),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         content = content,
     )
@@ -1520,7 +1578,7 @@ private fun ChoiceRow(title: String, desc: String, options: List<Pair<String, St
         Text(title, style = NovaType.Button, color = Nova.Text)
         if (desc.isNotBlank()) Text(desc, style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextDim)
         Spacer(Modifier.height(8.dp))
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (k, label) -> SortChip(label, k == value) { onChange(k) } }
         }
     }
@@ -1549,20 +1607,38 @@ private fun TextRow(title: String, value: String, placeholder: String = "", onCh
     NovaTextField(value, onChange, title, placeholder = placeholder, imeAction = ImeAction.Done)
 }
 
-/** A big text box (custom CSS, the login message) */
+/**
+ * A big text box (custom CSS, the login message). On a TV it's a card to land on first: OK starts typing,
+ * Back stops, so the remote never gets stuck in it.
+ */
 @Composable
 private fun LongTextRow(title: String, value: String, mono: Boolean, onChange: (String) -> Unit) {
+    val style = (if (mono) NovaType.Label.copy(fontFamily = FontFamily.Monospace, fontSize = 13.sp) else NovaType.Body).copy(color = Nova.Text)
+    var typing by remember { mutableStateOf(false) }
+    val req = remember { FocusRequester() }
+    val back = remember { FocusRequester() }
+    var typed by remember { mutableStateOf(false) }
+    if (isTv) LaunchedEffect(typing) {
+        delay(60)
+        if (typing) { typed = true; runCatching { req.requestFocus() } } else if (typed) runCatching { back.requestFocus() }
+    }
     Column {
         Text(title.uppercase(), style = NovaType.Caption, color = Nova.TextFaint)
         Spacer(Modifier.height(8.dp))
-        androidx.compose.foundation.text.BasicTextField(
-            value, onChange,
-            textStyle = (if (mono) NovaType.Label.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 13.sp) else NovaType.Body)
-                .copy(color = Nova.Text),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(Nova.Cyan),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 360.dp)
-                .clip(RoundedCornerShape(14.dp)).background(Color(0x1AFFFFFF)).border(1.dp, Nova.Stroke, RoundedCornerShape(14.dp)).padding(14.dp),
-        )
+        if (isTv && !typing) FocusSurface(onClick = { typing = true }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), focusedScale = 1.01f, glow = false, focusRequester = back) { focused ->
+            Column(Modifier.fillMaxWidth().background(if (focused) Color(0x26FFFFFF) else Color(0x1AFFFFFF)).padding(14.dp)) {
+                Text(value.ifBlank { "Empty" }, style = style, color = if (value.isBlank()) Nova.TextFaint else Nova.Text, maxLines = 6, overflow = TextOverflow.Ellipsis)
+                if (focused) Text("OK to type", style = NovaType.Label, color = Nova.TextFaint, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+        else {
+            if (isTv) BackHandler { typing = false }
+            BasicTextField(
+                value, onChange, textStyle = style, cursorBrush = SolidColor(Nova.Cyan),
+                modifier = Modifier.fillMaxWidth().focusRequester(req).heightIn(min = 120.dp, max = 300.dp)
+                    .clip(RoundedCornerShape(14.dp)).background(Color(0x1AFFFFFF)).border(1.dp, Nova.Stroke, RoundedCornerShape(14.dp)).padding(14.dp),
+            )
+        }
     }
 }
 
@@ -1599,7 +1675,7 @@ private fun ConfigPanel(name: String, title: String, sub: String, note: String? 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { rows(edit) }
                 val dirty = c.toString() != original
                 Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Buttons(12.dp) {
                     NovaButton(if (dirty) "Save changes" else "Saved", Icons.Outlined.Save, primary = dirty) {
                         if (!dirty) return@NovaButton
                         scope.act(st, "Saved.", after = { reload++ }) { full.saveConfig(name, c) }
@@ -1614,6 +1690,7 @@ private fun ConfigPanel(name: String, title: String, sub: String, note: String? 
 
 /** Reading and changing one settings page (changes are kept until Save) */
 private class Cfg(val o: org.json.JSONObject, val changed: () -> Unit) {
+    fun has(k: String) = o.has(k)
     fun bool(k: String) = o.optBoolean(k)
     fun int(k: String, d: Int = 0) = o.optInt(k, d)
     fun str(k: String) = if (o.isNull(k)) "" else o.optString(k, "")
@@ -1672,15 +1749,7 @@ private fun OverviewSection(go: (Int) -> Unit, hasTorvia: Boolean) {
                         }
                         if (i.pendingRestart) {
                             Spacer(Modifier.height(12.dp))
-                            Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Nova.Gold.copy(alpha = 0.14f)).padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Outlined.RestartAlt, null, tint = Nova.Gold)
-                                Spacer(Modifier.width(10.dp))
-                                Text("The server needs a restart to finish an update or a change.", style = NovaType.Label, color = Nova.Gold, modifier = Modifier.weight(1f))
-                                NovaButton("Restart now", Icons.Outlined.RestartAlt, compact = true) { confirm = "restart" }
-                            }
+                            RestartNote("The server needs a restart to finish an update or a change.") { confirm = "restart" }
                         }
                     }
                     counts?.let { (u, l, w) ->
@@ -1692,7 +1761,7 @@ private fun OverviewSection(go: (Int) -> Unit, hasTorvia: Boolean) {
                     }
                     if (hasTorvia) TorviaCard { DashMemory.torviaPart = it; go(14) }
                     Label("Quick actions")
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Buttons {
                         NovaButton("Scan all libraries", Icons.Outlined.Refresh, primary = true) {
                             scope.act(st, "Scanning started. New titles show up in a few minutes.") { full.scanAll() }
                         }
@@ -1713,11 +1782,11 @@ private fun OverviewSection(go: (Int) -> Unit, hasTorvia: Boolean) {
                         }
                     }
                     Label("Where things are on the server")
-                    Panel {
+                    InfoPanel {
                         listOf("Program data" to i.programData, "Cache" to i.cachePath, "Logs" to i.logPath, "Local address" to i.localAddress)
                             .filter { it.second.isNotBlank() }.forEach { (k, v) ->
                                 Row(Modifier.padding(vertical = 3.dp)) {
-                                    Text(k, style = NovaType.Label, color = Nova.TextFaint, modifier = Modifier.width(130.dp))
+                                    Text(k, style = NovaType.Label, color = Nova.TextFaint, modifier = Modifier.width(110.dp))
                                     Text(v, style = NovaType.Label, color = Nova.Text)
                                 }
                             }
@@ -1726,18 +1795,28 @@ private fun OverviewSection(go: (Int) -> Unit, hasTorvia: Boolean) {
             }
         }
         when (confirm) {
-            "restart" -> ConfirmDialog(
+            "restart" -> Ask(
                 "Restart the server?", "Playback stops for everyone for about a minute while the server restarts.", "Restart",
                 onConfirm = { confirm = null; scope.act(st, "The server is restarting. It's back in about a minute.") { admin.restart() } },
                 onDismiss = { confirm = null }, icon = Icons.Outlined.RestartAlt,
             )
-            "shutdown" -> ConfirmDialog(
+            "shutdown" -> Ask(
                 "Shut down the server?", "Nobody can watch until the server is started again on the machine it runs on.", "Shut down",
                 onConfirm = { confirm = null; scope.act(st, "The server is shutting down.") { admin.shutdown() } },
                 onDismiss = { confirm = null }, icon = Icons.Outlined.PowerSettingsNew,
             )
         }
-        if (quickConnect) QuickConnectDialog(onDismiss = { quickConnect = false })
+        if (quickConnect) Overlay { QuickConnectDialog(onDismiss = { quickConnect = false }) }
+    }
+}
+
+/** "The server needs a restart", with the button for it */
+@Composable
+private fun RestartNote(text: String, onRestart: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Nova.Gold.copy(alpha = 0.14f)).padding(12.dp)) {
+        Text(text, style = NovaType.Label, color = Nova.Gold)
+        Spacer(Modifier.height(10.dp))
+        NovaButton("Restart now", Icons.Outlined.RestartAlt, compact = true, onClick = onRestart)
     }
 }
 
@@ -1771,7 +1850,7 @@ private fun TorviaCard(open: (Int) -> Unit) {
                 }
             }
             Spacer(Modifier.height(12.dp))
-            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Buttons {
                 NovaButton("Sync now", Icons.Outlined.Sync, primary = true, compact = true) {
                     scope.act(st, "Sync started. New titles show up when it's done.", after = { tick++ }) { api.sync() }
                 }
@@ -1785,16 +1864,14 @@ private fun TorviaCard(open: (Int) -> Unit) {
 @Composable
 private fun StatTile(label: String, value: String, icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
     FocusSurface(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(18.dp), focusedScale = 1.03f, glow = false) { focused ->
-        Row(
-            Modifier.fillMaxWidth().background(if (focused) Color(0x26FFFFFF) else Color(0x1AFFFFFF)).padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, null, tint = Nova.Cyan, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(value, style = NovaType.Title.copy(fontSize = 28.sp), color = Nova.Text)
-                Text(label, style = NovaType.Label, color = Nova.TextDim)
+        // The number under its icon, so three fit side by side on a phone
+        Column(Modifier.fillMaxWidth().background(if (focused) Color(0x26FFFFFF) else Color(0x1AFFFFFF)).padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, tint = Nova.Cyan, modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(10.dp))
+                Text(value, style = NovaType.Title.copy(fontSize = 24.sp), color = Nova.Text, maxLines = 1)
             }
+            Text(label, style = NovaType.Label, color = Nova.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -1808,6 +1885,7 @@ private fun UsersSection() {
     var users by remember { mutableStateOf<List<org.phoenicx.nova.data.AdminUser>?>(null) }
     var libs by remember { mutableStateOf<List<org.phoenicx.nova.data.VirtualFolder>>(emptyList()) }
     var editing by remember { mutableStateOf<String?>(null) }
+    var last by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
     var reload by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1834,7 +1912,7 @@ private fun UsersSection() {
                     list == null && error != null -> Note(error, false)
                     list == null -> Box(Modifier.size(56.dp)) { NovaLoader() }
                     else -> list.forEach { user ->
-                        FocusSurface(onClick = { editing = user.id }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), focusedScale = 1.01f, glow = false) { focused ->
+                        FocusSurface(onClick = { editing = user.id; last = user.id }, focusRequester = startFocus(user.id == last), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), focusedScale = 1.01f, glow = false) { focused ->
                             Row(
                                 Modifier.fillMaxWidth().background(if (focused) Color(0x26FFFFFF) else Color(0x14FFFFFF)).padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1842,11 +1920,11 @@ private fun UsersSection() {
                                 UserAvatar(user, 44.dp)
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(user.name, style = NovaType.Section, color = Nova.Text)
-                                        if (user.isAdmin) { Spacer(Modifier.width(8.dp)); Badge("Admin", Nova.Gold) }
-                                        if (user.isDisabled) { Spacer(Modifier.width(8.dp)); Badge("Disabled", Nova.Rose) }
-                                        if (!user.hasPassword) { Spacer(Modifier.width(8.dp)); Badge("No password", Nova.TextDim) }
+                                        if (user.isAdmin) Badge("Admin", Nova.Gold)
+                                        if (user.isDisabled) Badge("Disabled", Nova.Rose)
+                                        if (!user.hasPassword) Badge("No password", Nova.TextDim)
                                     }
                                     Text(
                                         if (user.lastActive.isNotBlank()) "Last seen ${AdminApi.exact(user.lastActive)}" else "Never signed in",
@@ -1872,7 +1950,7 @@ private fun UserAvatar(u: org.phoenicx.nova.data.AdminUser, size: androidx.compo
     Box(Modifier.size(size).clip(androidx.compose.foundation.shape.CircleShape).background(Nova.AccentBrush), contentAlignment = Alignment.Center) {
         Text(u.name.take(1).uppercase(), style = if (size > 60.dp) NovaType.Title else NovaType.Section, color = Nova.OnFocus)
         if (u.imageTag != null) coil3.compose.AsyncImage(
-            "${NovaApp.instance.api.server}/Users/${u.id}/Images/Primary?maxWidth=300&quality=90&tag=${u.imageTag}", null,
+            NovaApp.instance.api.run { userImageUrl(server, u.id, u.imageTag) }, null,
             contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
         )
     }
@@ -1887,7 +1965,7 @@ private fun Badge(text: String, color: Color) {
 }
 
 @Composable
-private fun AddUserDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Unit) {
+private fun AddUserDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Unit)= Overlay {
     var name by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
     val req = remember { FocusRequester() }
@@ -1900,7 +1978,7 @@ private fun AddUserDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Unit
         Spacer(Modifier.height(10.dp))
         NovaTextField(pass, { pass = it }, "Password (optional)", password = true, imeAction = ImeAction.Done, onDone = { if (name.isNotBlank()) onAdd(name, pass) })
         Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Buttons(12.dp) {
             NovaButton("Add", Icons.Outlined.PersonAdd, primary = true) { if (name.isNotBlank()) onAdd(name, pass) }
             NovaButton("Cancel", onClick = onDismiss)
         }
@@ -1912,6 +1990,8 @@ private fun AddUserDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Unit
 private fun UserEditor(u: org.phoenicx.nova.data.AdminUser, libs: List<org.phoenicx.nova.data.VirtualFolder>, onClose: () -> Unit, onChanged: () -> Unit) {
     val scope = rememberCoroutineScope()
     val st = rememberStatus()
+    // (Name, picture and password: the answer is shown right there, not at the end of the page)
+    val pst = rememberStatus()
     val me = u.id.replace("-", "").equals(NovaApp.instance.api.userId.replace("-", ""), true)
     var policy by remember(u.id) { mutableStateOf(org.json.JSONObject(u.policy.toString())) }
     var v by remember { mutableIntStateOf(0) }
@@ -1920,7 +2000,9 @@ private fun UserEditor(u: org.phoenicx.nova.data.AdminUser, libs: List<org.phoen
     fun set(k: String, value: Any) { policy.put(k, value); v++ }
     var name by remember(u.id) { mutableStateOf(u.name) }
     var newPass by remember { mutableStateOf("") }
+    var oldPass by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
+    var clearPass by remember { mutableStateOf(false) }
 
     /** After a new or removed picture: show it here, in the list and (for yourself) at the top of the app */
     suspend fun pictureChanged() {
@@ -1928,54 +2010,61 @@ private fun UserEditor(u: org.phoenicx.nova.data.AdminUser, libs: List<org.phoen
         onChanged()
     }
 
+
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             SectionTop(u.name, if (me) "This is you" else "Rights and settings for this person") {
-                NovaButton("Back to users", Icons.AutoMirrored.Outlined.ArrowBack) { onClose() }
+                NovaButton("Back to users", Icons.AutoMirrored.Outlined.ArrowBack, focusRequester = startFocus()) { onClose() }
             }
             SectionBody {
                 @Suppress("UNUSED_EXPRESSION") v
-                StatusLine(st)
                 Label("Profile")
                 Panel {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        UserAvatar(u, 88.dp)
+                        UserAvatar(u, if (Lay.phone) 72.dp else 88.dp)
                         Spacer(Modifier.width(18.dp))
                         Column(Modifier.weight(1f)) {
                             Text("Profile picture", style = NovaType.Section, color = Nova.Text)
-                            Text("A JPG, PNG or WebP from this PC. The middle of the photo is used.", style = NovaType.Label, color = Nova.TextDim)
+                            Text(if (isTv) "To choose a new picture, open the Dashboard on your phone." else "A JPG, PNG or WebP from this PC. The middle of the photo is used.", style = NovaType.Label, color = Nova.TextDim)
                             Spacer(Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Buttons(10.dp) {
                                 NovaButton(if (u.imageTag == null) "Choose picture" else "Change picture", Icons.Outlined.AddAPhoto, primary = u.imageTag == null, compact = true) {
                                     val file = org.phoenicx.nova.platform.Os.pickImage("Choose a picture for ${u.name}") ?: return@NovaButton
-                                    scope.act(st, "Picture saved.", after = { pictureChanged() }) {
+                                    scope.act(pst, "Picture saved.", after = { pictureChanged() }) {
                                         val png = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { org.phoenicx.nova.platform.UserPicture.prepare(file) }
                                         full.setUserPicture(u.id, png)
                                     }
                                 }
                                 if (u.imageTag != null) NovaButton("Remove picture", Icons.Outlined.DeleteOutline, compact = true) {
-                                    scope.act(st, "Picture removed.", after = { pictureChanged() }) { full.removeUserPicture(u.id) }
+                                    scope.act(pst, "Picture removed.", after = { pictureChanged() }) { full.removeUserPicture(u.id) }
                                 }
                             }
                         }
                     }
                     Spacer(Modifier.height(16.dp))
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Box(Modifier.weight(1f)) { TextRow("Name", name) { name = it.take(60) } }
-                        Spacer(Modifier.width(10.dp))
+                    FieldAndButton({ TextRow("Name", name) { name = it.take(60) } }) {
                         NovaButton("Rename", Icons.Outlined.Edit) {
-                            if (name.isNotBlank() && name != u.name) scope.act(st, "Renamed to $name.", after = onChanged) { full.renameUser(u, name) }
+                            if (name.isNotBlank() && name != u.name) scope.act(pst, "Renamed to $name.", after = onChanged) { full.renameUser(u, name) }
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Box(Modifier.weight(1f)) { NovaTextField(newPass, { newPass = it }, "New password", password = true, placeholder = "Leave empty to remove the password", imeAction = ImeAction.Done) }
-                        Spacer(Modifier.width(10.dp))
-                        NovaButton(if (newPass.isEmpty()) "Remove password" else "Set password", Icons.Outlined.Lock) {
-                            val p = newPass
-                            scope.act(st, if (p.isEmpty()) "Password removed." else "Password changed.", after = { newPass = ""; onChanged() }) { full.setPassword(u.id, p) }
+                    Spacer(Modifier.height(16.dp))
+                    // (Jellyfin asks for the current one when it's your own, and an admin must have a password)
+                    if (me) {
+                        NovaTextField(oldPass, { oldPass = it }, "Your current password", password = true)
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    FieldAndButton({
+                        NovaTextField(newPass, { newPass = it }, "New password", password = true, placeholder = if (u.isAdmin) "" else "Empty = no password", imeAction = ImeAction.Done)
+                    }) {
+                        NovaButton(if (newPass.isEmpty() && !u.isAdmin) "Remove password" else "Set password", Icons.Outlined.Lock) {
+                            if (newPass.isNotEmpty()) {
+                                val p = newPass; val cur = oldPass
+                                scope.act(pst, "Password changed. ${if (me) "Your" else "Their"} other devices have to sign in again.", after = { newPass = ""; oldPass = ""; onChanged() }) { full.setPassword(u.id, p, cur) }
+                            } else if (u.isAdmin) pst.note = "Type the new password first." to false
+                            else clearPass = true
                         }
                     }
+                    StatusLine(pst)
                 }
 
                 Label("What they may do")
@@ -2023,7 +2112,7 @@ private fun UserEditor(u: org.phoenicx.nova.data.AdminUser, libs: List<org.phoen
                 }
 
                 val dirty = policy.toString() != original
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Buttons(12.dp) {
                     NovaButton(if (dirty) "Save changes" else "Saved", Icons.Outlined.Save, primary = dirty) {
                         if (dirty) scope.act(st, "Saved.", after = { original = policy.toString(); onChanged() }) { full.savePolicy(u.id, policy) }
                     }
@@ -2033,7 +2122,12 @@ private fun UserEditor(u: org.phoenicx.nova.data.AdminUser, libs: List<org.phoen
                 StatusLine(st)
             }
         }
-        if (confirmDelete) ConfirmDialog(
+        if (clearPass) Ask(
+            "Remove ${u.name}'s password?", "Anyone who can reach the server can then sign in as ${u.name} without a password.", "Remove",
+            onConfirm = { clearPass = false; scope.act(pst, "Password removed.", after = onChanged) { full.setPassword(u.id, "") } },
+            onDismiss = { clearPass = false }, icon = Icons.Outlined.Lock,
+        )
+        if (confirmDelete) Ask(
             "Delete ${u.name}?", "Their account, watch history and favourites are removed from the server. This can't be undone.", "Delete",
             onConfirm = { confirmDelete = false; scope.act(st, null, after = { onChanged(); onClose() }) { full.deleteUser(u.id) } },
             onDismiss = { confirmDelete = false },
@@ -2066,6 +2160,7 @@ private fun LibrariesSection() {
     var reload by remember { mutableIntStateOf(0) }
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<String?>(null) }
+    var last by remember { mutableStateOf<String?>(null) }
     var addPathTo by remember { mutableStateOf<String?>(null) }
     var renaming by remember { mutableStateOf<String?>(null) }
     var removing by remember { mutableStateOf<String?>(null) }
@@ -2084,7 +2179,7 @@ private fun LibrariesSection() {
     if (adding || editLib != null) {
         BackHandler { adding = false; editing = null }
         // Which settings this Jellyfin version has, seen from the libraries already there
-        val known = libs?.map { l -> l.options.keySet().toSet() }?.filter { it.isNotEmpty() }?.maxByOrNull { it.size }
+        val known = libs?.map { l -> l.options.keys().asSequence().toSet() }?.filter { it.isNotEmpty() }?.maxByOrNull { it.size }
         androidx.compose.runtime.key(editLib?.itemId) {
             LibraryEditor(if (adding) null else editLib, known, onClose = { adding = false; editing = null; reload++ }) { msg ->
                 adding = false; editing = null; st.note = msg to true; reload++
@@ -2136,8 +2231,8 @@ private fun LibrariesSection() {
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
-                            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                NovaButton("Settings", Icons.Outlined.Tune, primary = true, compact = true) { editing = l.itemId }
+                            Buttons {
+                                NovaButton("Settings", Icons.Outlined.Tune, primary = true, compact = true, focusRequester = startFocus(l.itemId == last)) { editing = l.itemId; last = l.itemId }
                                 NovaButton("Scan", Icons.Outlined.Refresh, compact = true) {
                                     scope.act(st, "Scanning ${l.name}…", after = { reload++ }) { full.scanLibrary(l.itemId) }
                                 }
@@ -2164,17 +2259,19 @@ private fun LibrariesSection() {
             }
         }
         removing?.let { name ->
-            ConfirmDialog("Remove the library $name?", "The library is removed from the server. Your files on the disk are not deleted.", "Remove",
+            Ask("Remove the library $name?", "The library is removed from the server. Your files on the disk are not deleted.", "Remove",
                 onConfirm = { removing = null; scope.act(st, "Removed $name.", after = { reload++ }) { full.removeLibrary(name) } },
                 onDismiss = { removing = null })
         }
         removePath?.let { (name, path) ->
-            ConfirmDialog("Remove this folder from $name?", "$path\n\nThe files stay on the disk; they just won't be in the library.", "Remove",
+            Ask("Remove this folder from $name?", "$path\n\nThe files stay on the disk; they just won't be in the library.", "Remove",
                 onConfirm = { removePath = null; scope.act(st, "Folder removed.", after = { reload++ }) { full.removeLibraryPath(name, path) } },
                 onDismiss = { removePath = null })
         }
     }
 }
+
+private data class PickRequest(val title: String, val options: List<Pair<String, String>>, val chosen: List<String>, val many: Boolean, val onPick: (List<String>) -> Unit)
 
 /** Opens parts of the Dashboard for the developer self-test only */
 internal object DashTest {
@@ -2182,11 +2279,9 @@ internal object DashTest {
     var part by mutableIntStateOf(-1)
 }
 
-private data class PickRequest(val title: String, val options: List<Pair<String, String>>, val chosen: List<String>, val many: Boolean, val onPick: (List<String>) -> Unit)
-
 /** A long list to choose from (languages, countries), with a search box */
 @Composable
-private fun PickDialog(r: PickRequest, onDismiss: () -> Unit) {
+private fun PickDialog(r: PickRequest, onDismiss: () -> Unit)= Overlay {
     var query by remember { mutableStateOf("") }
     var chosen by remember { mutableStateOf(r.chosen) }
     val req = remember { FocusRequester() }
@@ -2201,7 +2296,7 @@ private fun PickDialog(r: PickRequest, onDismiss: () -> Unit) {
         Spacer(Modifier.height(12.dp))
         NovaTextField(query, { query = it }, "Search", focusRequester = req, imeAction = ImeAction.Done)
         Spacer(Modifier.height(10.dp))
-        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 340.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = dialogListHeight()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             items(list) { (value, label) ->
                 val on = value in chosen
                 FocusSurface(
@@ -2219,7 +2314,7 @@ private fun PickDialog(r: PickRequest, onDismiss: () -> Unit) {
             }
         }
         Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Buttons(12.dp) {
             if (r.many) NovaButton("Use these (${chosen.size})", Icons.Outlined.Check, primary = true) { r.onPick(chosen); onDismiss() }
             NovaButton("Cancel", onClick = onDismiss)
         }
@@ -2236,7 +2331,7 @@ private fun PickRow(title: String, desc: String, value: String, onClick: () -> U
                 if (desc.isNotBlank()) Text(desc, style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextDim)
             }
             Spacer(Modifier.width(12.dp))
-            Text(value, style = NovaType.Button, color = Nova.Cyan, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
+            Text(value, style = NovaType.Button, color = Nova.Cyan, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = if (Lay.phone) 130.dp else 220.dp))
             Icon(Icons.Outlined.ChevronRight, null, tint = Nova.TextDim)
         }
     }
@@ -2335,14 +2430,14 @@ private fun LibraryEditor(existing: VirtualFolder?, known: Set<String>?, onClose
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             SectionTop(existing?.name ?: "Add a library", if (existing == null) "Name, kind and folder are enough. Everything else is optional." else "${libraryType(existing.type)} · every setting of this library") {
-                NovaButton("Back to libraries", Icons.AutoMirrored.Outlined.ArrowBack) { onClose() }
+                NovaButton("Back to libraries", Icons.AutoMirrored.Outlined.ArrowBack, focusRequester = startFocus()) { onClose() }
                 if (existing == null) NovaButton("Add library", Icons.Outlined.Add, primary = true) { save() }
                 else if (form?.dirty == true) NovaButton("Save changes", Icons.Outlined.Save, primary = true) { save() }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = startPad, end = Lay.side, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 parts.forEach { (id, label) -> SortChip(label, shown == id) { part = id } }
             }
-            StatusLine(st)
+            Box(Modifier.padding(start = startPad)) { StatusLine(st) }
             val f = form
             if (f == null) { Box(Modifier.size(56.dp)) { NovaLoader() }; return@Column }
             androidx.compose.runtime.key(shown) {
@@ -2379,7 +2474,7 @@ private fun LibraryEditor(existing: VirtualFolder?, known: Set<String>?, onClose
                         4 -> LibraryPreviews(f)
                         5 -> LibraryMusic(f)
                     }
-                    if (existing != null && f.dirty) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (existing != null && f.dirty) Buttons(12.dp) {
                         NovaButton("Save changes", Icons.Outlined.Save, primary = true) { save() }
                         NovaButton("Undo changes", Icons.AutoMirrored.Outlined.Undo) { st.note = null; reload++ }
                     }
@@ -2456,7 +2551,7 @@ private fun LibraryPictures(f: LibraryForm) {
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x0FFFFFFF)).padding(horizontal = 14.dp, vertical = 11.dp)) {
                 Text("${titleKind(t)}: which pictures to download", style = NovaType.Button, color = Nova.Text)
                 Spacer(Modifier.height(8.dp))
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     kinds.filter { it != "Backdrop" }.forEach { k ->
                         val on = f.picture(t, k).first > 0
                         SortChip((if (on) "✓ " else "") + pictureKind(k), on) { f.setPicture(t, k, if (on) 0 else 1, 0) }
@@ -2531,7 +2626,7 @@ private fun LibraryMusic(f: LibraryForm) {
 
 /** Browse the server's own disks to choose a folder */
 @Composable
-private fun FolderPicker(title: String, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+private fun FolderPicker(title: String, onDismiss: () -> Unit, onPick: (String) -> Unit)= Overlay {
     var path by remember { mutableStateOf<String?>(null) }
     var entries by remember { mutableStateOf<List<org.phoenicx.nova.data.DirEntry>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -2556,7 +2651,7 @@ private fun FolderPicker(title: String, onDismiss: () -> Unit, onPick: (String) 
             }
         }
         Spacer(Modifier.height(10.dp))
-        Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.fillMaxWidth().heightIn(max = dialogListHeight()).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val e = entries
             when {
                 error != null -> Note(error, false)
@@ -2574,7 +2669,7 @@ private fun FolderPicker(title: String, onDismiss: () -> Unit, onPick: (String) 
             }
         }
         Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Buttons(12.dp) {
             NovaButton("Use this folder", Icons.Outlined.Check, primary = true) { val p = typed.trim(); if (p.isNotEmpty()) onPick(p) }
             NovaButton("Cancel", onClick = onDismiss)
         }
@@ -2602,8 +2697,10 @@ private fun PlaybackSection() {
                 NumberRow("Encoding threads", "0 = automatic", c.int("EncodingThreadCount", -1).coerceAtLeast(0), 1, 0, 64,
                     show = { if (it == 0) "Auto" else "$it" }) { c.set("EncodingThreadCount", if (it == 0) -1 else it) }
                 ChoiceRow("Quality / speed", "Slower gives better quality at the same size",
-                    listOf("" to "Auto", "veryfast" to "Very fast", "faster" to "Faster", "fast" to "Fast", "medium" to "Medium", "slow" to "Slow"),
-                    c.str("EncoderPreset")) { c.set("EncoderPreset", it) }
+                    // ("auto" since Jellyfin 10.10, empty before)
+                        listOf((if (c.str("EncoderPreset").isEmpty()) "" else "auto") to "Auto", "ultrafast" to "Ultra fast", "superfast" to "Super fast", "veryfast" to "Very fast",
+                            "faster" to "Faster", "fast" to "Fast", "medium" to "Medium", "slow" to "Slow", "slower" to "Slower", "veryslow" to "Very slow"),
+                        c.str("EncoderPreset")) { c.set("EncoderPreset", it) }
                 TextRow("Transcoding folder", c.str("TranscodingTempPath"), "Default") { c.set("TranscodingTempPath", it) }
             }
             ConfigPanel("", "Resume and streaming", "When a title counts as started or watched, and the quality limit for watching away from home") { c ->
@@ -2708,12 +2805,8 @@ private fun PluginsSection() {
                 SortChip("Repositories", view == 2) { view = 2 }
             }
             SectionBody {
-                if (restartNeeded) Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Nova.Gold.copy(alpha = 0.14f)).padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Restart the server to finish installing or removing plugins.", style = NovaType.Label, color = Nova.Gold, modifier = Modifier.weight(1f))
-                    NovaButton("Restart now", Icons.Outlined.RestartAlt, compact = true) { scope.act(st, "The server is restarting. It's back in about a minute.") { admin.restart() } }
+                if (restartNeeded) RestartNote("Restart the server to finish installing or removing plugins.") {
+                    scope.act(st, "The server is restarting. It's back in about a minute.", after = { restartNeeded = false }) { admin.restart() }
                 }
                 StatusLine(st)
                 when (view) {
@@ -2726,9 +2819,8 @@ private fun PluginsSection() {
                                     Icon(Icons.Outlined.Extension, null, tint = if (p.status == "Active") Nova.Cyan else Nova.TextDim, modifier = Modifier.size(26.dp))
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(p.name, style = NovaType.Section, color = Nova.Text)
-                                            Spacer(Modifier.width(8.dp))
                                             Badge(when (p.status) { "Active" -> "Active"; "Disabled" -> "Off"; "Restart" -> "Restart needed"; "Malfunctioned" -> "Not working"; else -> p.status },
                                                 if (p.status == "Active") Nova.Green else Nova.Gold)
                                         }
@@ -2737,7 +2829,7 @@ private fun PluginsSection() {
                                     }
                                 }
                                 Spacer(Modifier.height(10.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Buttons(10.dp) {
                                     newer(p)?.let { c ->
                                         NovaButton("Update to ${c.latest}", Icons.Outlined.SystemUpdate, primary = true, compact = true) {
                                             scope.act(st, "${p.name} ${c.latest} installed.", after = { restartNeeded = true; reload++ }) { full.install(c) }
@@ -2816,7 +2908,7 @@ private fun PluginsSection() {
             }
         }
         removing?.let { p ->
-            ConfirmDialog("Uninstall ${p.name}?", "It's removed when the server restarts.", "Uninstall",
+            Ask("Uninstall ${p.name}?", "It's removed when the server restarts.", "Uninstall",
                 onConfirm = { removing = null; scope.act(st, "${p.name} will be removed at the next restart.", after = { restartNeeded = true; reload++ }) { full.uninstallPlugin(p) } },
                 onDismiss = { removing = null })
         }
@@ -2835,7 +2927,10 @@ private fun ServerSettingsSection() {
                 TextRow("Language for titles and stories", c.str("PreferredMetadataLanguage"), "en") { c.set("PreferredMetadataLanguage", it.trim()) }
                 TextRow("Country (for ratings)", c.str("MetadataCountryCode"), "IN") { c.set("MetadataCountryCode", it.trim().uppercase()) }
                 ToggleRow("Quick Connect", "Sign in TVs and other devices with a 6-digit code", c.bool("QuickConnectAvailable")) { c.set("QuickConnectAvailable", it) }
-                ToggleRow("Group movies into collections", "Show box sets instead of each movie in the library", c.bool("EnableGroupingIntoCollections")) { c.set("EnableGroupingIntoCollections", it) }
+                // (Two settings since Jellyfin 10.11, one before)
+                if (c.has("EnableGroupingIntoCollections")) ToggleRow("Group movies into collections", "Show box sets instead of each movie in the library", c.bool("EnableGroupingIntoCollections")) { c.set("EnableGroupingIntoCollections", it) }
+                if (c.has("EnableGroupingMoviesIntoCollections")) ToggleRow("Group movies into collections", "Show box sets instead of each movie in the library", c.bool("EnableGroupingMoviesIntoCollections")) { c.set("EnableGroupingMoviesIntoCollections", it) }
+                if (c.has("EnableGroupingShowsIntoCollections")) ToggleRow("Group shows into collections", "Show box sets instead of each show in the library", c.bool("EnableGroupingShowsIntoCollections")) { c.set("EnableGroupingShowsIntoCollections", it) }
                 ToggleRow("Specials inside their seasons", "Show special episodes where they aired", c.bool("DisplaySpecialsWithinSeasons")) { c.set("DisplaySpecialsWithinSeasons", it) }
                 ToggleRow("Folder view", "Let people browse plain folders as well", c.bool("EnableFolderView")) { c.set("EnableFolderView", it) }
                 NumberRow("Wait before scanning a changed folder", "Seconds after a file changes", c.int("LibraryMonitorDelay", 60), 10, 0, 600, show = { "$it s" }) { c.set("LibraryMonitorDelay", it) }
@@ -2853,6 +2948,15 @@ private fun ServerSettingsSection() {
 
 // ---------------------------------------------------------------- Networking
 
+/** A port number, typed (one step at a time would take thousands of presses) */
+@Composable
+private fun PortRow(title: String, value: Int, onChange: (Int) -> Unit) {
+    var text by remember { mutableStateOf(value.toString()) }
+    fun port(t: String) = t.toIntOrNull()?.takeIf { it in 1..65535 }
+    LaunchedEffect(value) { if (port(text) != null && port(text) != value) text = value.toString() }
+    TextRow(title, text) { t -> text = t.filter { it.isDigit() }.take(5); port(text)?.let(onChange) }
+}
+
 @Composable
 private fun NetworkSection() {
     Column(Modifier.fillMaxSize()) {
@@ -2862,12 +2966,12 @@ private fun NetworkSection() {
                 note = "Careful: wrong values here can make the server unreachable.") { c ->
                 ToggleRow("Remote access", "Allow connections from outside your home network", c.bool("EnableRemoteAccess")) { c.set("EnableRemoteAccess", it) }
                 TextRow("Base URL", c.str("BaseUrl"), "(none)") { c.set("BaseUrl", it.trim()) }
-                NumberRow("HTTP port (local)", "", c.int("InternalHttpPort", 8096), 1, 1, 65535) { c.set("InternalHttpPort", it) }
-                NumberRow("HTTP port (public)", "", c.int("PublicHttpPort", 8096), 1, 1, 65535) { c.set("PublicHttpPort", it) }
+                PortRow("HTTP port (local)", c.int("InternalHttpPort", 8096)) { c.set("InternalHttpPort", it) }
+                PortRow("HTTP port (public)", c.int("PublicHttpPort", 8096)) { c.set("PublicHttpPort", it) }
                 ToggleRow("HTTPS", "Needs a certificate set on the server", c.bool("EnableHttps")) { c.set("EnableHttps", it) }
                 ToggleRow("Require HTTPS", "Refuse plain HTTP from outside", c.bool("RequireHttps")) { c.set("RequireHttps", it) }
-                NumberRow("HTTPS port (local)", "", c.int("InternalHttpsPort", 8920), 1, 1, 65535) { c.set("InternalHttpsPort", it) }
-                NumberRow("HTTPS port (public)", "", c.int("PublicHttpsPort", 8920), 1, 1, 65535) { c.set("PublicHttpsPort", it) }
+                PortRow("HTTPS port (local)", c.int("InternalHttpsPort", 8920)) { c.set("InternalHttpsPort", it) }
+                PortRow("HTTPS port (public)", c.int("PublicHttpsPort", 8920)) { c.set("PublicHttpsPort", it) }
                 ToggleRow("IPv6", "", c.bool("EnableIPv6")) { c.set("EnableIPv6", it) }
                 TextRow("Local networks (comma separated)", c.list("LocalNetworkSubnets"), "192.168.1.0/24") { c.setList("LocalNetworkSubnets", it) }
                 TextRow("Known proxies (comma separated)", c.list("KnownProxies"), "127.0.0.1") { c.setList("KnownProxies", it) }
@@ -2913,7 +3017,7 @@ private fun ApiKeysSection() {
                                     style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextDim)
                             }
                             NovaButton("Copy", Icons.Outlined.ContentCopy, compact = true) {
-                                org.phoenicx.nova.platform.Os.copy(k.token); org.phoenicx.nova.platform.Toast.show("Key copied")
+                                copyText(k.token); toast("Key copied")
                             }
                             SmallIconButton(Icons.Outlined.DeleteOutline) { revoking = k }
                         }
@@ -2927,7 +3031,7 @@ private fun ApiKeysSection() {
             if (name.isNotBlank()) scope.act(st, "Key made for $name. Copy it from the list.", after = { reload++ }) { full.createApiKey(name) }
         }
         revoking?.let { k ->
-            ConfirmDialog("Revoke the key for ${k.app}?", "Programs using this key stop working.", "Revoke",
+            Ask("Revoke the key for ${k.app}?", "Programs using this key stop working.", "Revoke",
                 onConfirm = { revoking = null; scope.act(st, "Key revoked.", after = { reload++ }) { full.revokeApiKey(k.token) } },
                 onDismiss = { revoking = null })
         }
@@ -2941,6 +3045,7 @@ private fun LogsSection() {
     var logs by remember { mutableStateOf<List<org.phoenicx.nova.data.LogFile>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf<String?>(null) }
+    var last by remember { mutableStateOf<String?>(null) }
     var text by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { runCatching { full.logs() }.onSuccess { logs = it }.onFailure { error = it.message } }
     LaunchedEffect(open) {
@@ -2953,21 +3058,37 @@ private fun LogsSection() {
         BackHandler { open = null }
         Column(Modifier.fillMaxSize()) {
             SectionTop(o, "The newest lines are at the bottom") {
-                NovaButton("Copy", Icons.Outlined.ContentCopy) { text?.let { org.phoenicx.nova.platform.Os.copy(it); org.phoenicx.nova.platform.Toast.show("Log copied") } }
+                NovaButton("Copy", Icons.Outlined.ContentCopy) { text?.let { copyText(it); toast("Log copied") } }
                 NovaButton("Back to logs", Icons.AutoMirrored.Outlined.ArrowBack) { open = null }
             }
             val t = text
             if (t == null) Box(Modifier.size(56.dp)) { NovaLoader() }
             else {
-                val sc = rememberScrollState()
-                LaunchedEffect(t) { sc.scrollTo(sc.maxValue) }
+                // One item per line keeps long logs smooth
+                val lines = remember(t) { t.trimEnd().lines() }
+                val state = rememberLazyListState()
+                val req = remember { FocusRequester() }
+                val scope = rememberCoroutineScope()
+                LaunchedEffect(t) { state.scrollToItem(lines.lastIndex.coerceAtLeast(0)); if (isTv) runCatching { req.requestFocus() } }
+                // (Lines can be marked with the mouse and copied)
                 androidx.compose.foundation.text.selection.SelectionContainer {
-                    Text(
-                        t, style = NovaType.Label.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 12.sp, lineHeight = 17.sp),
-                        color = Nova.Text,
-                        modifier = Modifier.padding(end = Lay.side, bottom = 20.dp).fillMaxSize()
-                            .clip(RoundedCornerShape(14.dp)).background(Color(0x22000000)).verticalScroll(sc).padding(14.dp),
-                    )
+                LazyColumn(
+                    state = state,
+                    contentPadding = PaddingValues(14.dp),
+                    modifier = Modifier.padding(start = startPad, end = Lay.side, bottom = if (Lay.phone) Lay.listBottom(20.dp) - 14.dp else 20.dp).fillMaxSize()
+                        .clip(RoundedCornerShape(14.dp)).background(Color(0x33000000))
+                        // TV: ▲ ▼ scroll the log; at the top ▲ goes back to the buttons
+                        .then(if (isTv) Modifier.focusRequester(req).onPreviewKeyEvent { e ->
+                            val by = when (e.key) { Key.DirectionUp -> -320f; Key.DirectionDown -> 320f; else -> return@onPreviewKeyEvent false }
+                            val can = if (by < 0) state.canScrollBackward else state.canScrollForward
+                            if (can && e.type == KeyEventType.KeyDown) scope.launch { state.animateScrollBy(by) }
+                            can
+                        }.focusable() else Modifier),
+                ) {
+                    items(lines.size) { n ->
+                        Text(lines[n], style = NovaType.Label.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 15.sp), color = Nova.Text)
+                    }
+                }
                 }
             }
         }
@@ -2981,7 +3102,7 @@ private fun LogsSection() {
                 list == null && error != null -> Note(error, false)
                 list == null -> Box(Modifier.size(56.dp)) { NovaLoader() }
                 else -> list.forEach { l ->
-                    FocusSurface(onClick = { open = l.name }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), focusedScale = 1.01f, glow = false) { f ->
+                    FocusSurface(onClick = { open = l.name; last = l.name }, focusRequester = startFocus(l.name == last), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp), focusedScale = 1.01f, glow = false) { f ->
                         Row(Modifier.fillMaxWidth().background(if (f) Color(0x26FFFFFF) else Color(0x14FFFFFF)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Outlined.Description, null, tint = Nova.TextDim, modifier = Modifier.size(22.dp))
                             Spacer(Modifier.width(12.dp))
@@ -3020,14 +3141,14 @@ private fun BackupsSection() {
                 l == null -> Box(Modifier.size(56.dp)) { NovaLoader() }
                 l.isEmpty() -> Note("No backups yet.", true)
                 else -> l.forEach { (path, date) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x14FFFFFF)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    InfoPanel { Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.Backup, null, tint = Nova.Cyan, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(AdminApi.exact(date).ifBlank { date }, style = NovaType.Button, color = Nova.Text)
                             Text(path, style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                    }
+                    } }
                 }
             }
             Note("To restore a backup, use the Jellyfin web dashboard on the server (the server restarts while restoring).", true)

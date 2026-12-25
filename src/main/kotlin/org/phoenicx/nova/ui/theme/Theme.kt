@@ -99,8 +99,6 @@ object Nova {
     val BgDeep get() = NovaThemes.current.bgDeep
     val Surface get() = NovaThemes.current.surface
     val SurfaceHi get() = NovaThemes.current.surfaceHi
-    val Glass = Color(0x33FFFFFF)
-    val GlassDark get() = Bg.copy(alpha = 0.55f)
     val Stroke = Color(0x1FFFFFFF)
 
     val Text get() = NovaThemes.current.text

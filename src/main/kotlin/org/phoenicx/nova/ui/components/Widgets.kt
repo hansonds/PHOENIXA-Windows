@@ -151,9 +151,15 @@ fun MetaRow(item: Item, modifier: Modifier = Modifier, showEpisode: Boolean = tr
 /** Title page: picture and sound quality, then the spoken languages (4K · HDR10 · Atmos · 5.1 · Malayalam · Tamil) */
 @Composable
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-fun QualityChips(item: Item, modifier: Modifier = Modifier) {
-    val quality = item.qualityBadges
-    val langs = item.audioLanguages
+fun QualityChips(item: Item, modifier: Modifier = Modifier, source: org.phoenicx.nova.data.MediaSourceInfo? = null) {
+    // Until a title has been played, the server often knows nothing about its file (TorBox / Torvia):
+    // then the file's name says it. Once played, the server has looked inside: what it found counts.
+    val named = androidx.compose.runtime.remember(item, source?.id) { item.fileTags(source) }
+    val known = (source?.streams?.ifEmpty { null } ?: item.streams).any { it.type == "Video" && it.height > 0 }
+    val quality = if (known) item.qualityBadges
+        else named.quality + item.qualityBadges.filter { it.endsWith("versions") }
+    // (A file that doesn't say its languages: the name still does)
+    val langs = if (known) item.audioLanguages.ifEmpty { named.languages } else named.languages.ifEmpty { item.audioLanguages }
     if (quality.isEmpty() && langs.isEmpty()) return
     androidx.compose.foundation.layout.FlowRow(
         modifier,
@@ -334,24 +340,31 @@ fun PosterCard(
     showTitle: Boolean = false,
     focusRequester: FocusRequester? = null,
     onFocused: (() -> Unit)? = null,
+    /** An episode or season is shown as its series (poster and name, the episode on the second line); a tap opens the series */
+    asSeries: Boolean = false,
 ) {
-    val slot = posterSlot(item.id)
+    val series = if (asSeries) item.shownSeriesId else null
+    // The title page a tap opens: the poster grows into that one
+    val opens = series ?: item.id
+    val name = if (series != null) item.seriesName ?: item.name else item.name
+    val slot = posterSlot(opens)
+    fun poster(w: Int) = item.seriesPrimaryTag?.takeIf { series != null }?.let { api.image(series, "Primary", it, w) } ?: api.poster(item, w)
     Column(modifier.width(width.dp)) {
         FocusSurface(
             onClick = { SharedPoster.tap(slot); onClick() },
-            modifier = Modifier.size(width.dp, (width * 1.5f).dp).sharedPoster(item.id, slot),
+            modifier = Modifier.size(width.dp, (width * 1.5f).dp).sharedPoster(opens, slot),
             focusRequester = focusRequester,
             onFocused = onFocused,
         ) { focused ->
             ShimmerBox(Modifier.fillMaxSize())
             AsyncImage(
-                model = api.poster(item, 360),
-                contentDescription = item.name,
+                model = poster(360),
+                contentDescription = name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (api.poster(item) == null) {
-                Text(item.name, style = NovaType.Section, color = Nova.Text, textAlign = TextAlign.Center,
+            if (poster(360) == null) {
+                Text(name, style = NovaType.Section, color = Nova.Text, textAlign = TextAlign.Center,
                     modifier = Modifier.align(Alignment.Center).padding(12.dp))
             }
             if (item.played) {
@@ -371,8 +384,9 @@ fun PosterCard(
         }
         if (showTitle) {
             Spacer(Modifier.height(8.dp))
-            Text(item.name, style = NovaType.Label, color = Nova.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(item.year?.toString() ?: "", style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint, maxLines = 1)
+            Text(name, style = NovaType.Label, color = Nova.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val second = if (series != null) item.episodeLine else item.year?.toString() ?: ""
+            Text(second, style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

@@ -20,6 +20,8 @@ import org.phoenicx.nova.data.Lang
 import org.phoenicx.nova.data.MediaStreamInfo
 import org.phoenicx.nova.data.PlaySelection
 import org.phoenicx.nova.data.PlaybackSource
+import org.phoenicx.nova.data.RemoteSubs
+import org.phoenicx.nova.data.WatchPosition
 import org.phoenicx.nova.syncplay.SyncPlay
 import uk.co.caprica.vlcj.media.MediaSlaveType
 import uk.co.caprica.vlcj.player.base.MediaPlayer
@@ -157,7 +159,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
             override fun lengthChanged(mediaPlayer: MediaPlayer, newLength: Long) = ui { if (newLength > 0) duration = newLength }
             override fun elementaryStreamAdded(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.media.TrackType, id: Int) = ui { onTracksChanged() }
             override fun elementaryStreamDeleted(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.media.TrackType, id: Int) = ui { tracksVersion++ }
-            override fun elementaryStreamSelected(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.media.TrackType, id: Int) = ui { tracksVersion++ }
+            override fun elementaryStreamSelected(mediaPlayer: MediaPlayer, type: uk.co.caprica.vlcj.media.TrackType, id: Int) = ui { tracksVersion++; quietVlc(); refreshSubs() }
         })
     }
 
@@ -198,6 +200,8 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         tracksVersion++
         // Wait for the item details (to know its series) unless a choice was passed in
         if (!pendingApplied && (selection != null || item?.id == loadingId) && audioTracks().isNotEmpty()) applySelection()
+        quietVlc()
+        refreshSubs()
     }
 
     private fun onError() {
@@ -221,7 +225,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         if (next != null && it != null) {
             lastErrors += "${mode.label}: playback error"
             netRetries = 0
-            load(it.id, pos * 10_000, next)
+            load(it.id, pos * 10_000, next, startPaused = staysPaused(it.id))
         } else {
             lastErrors += "${mode.label}: the video couldn't be played"
             reconnecting = false
@@ -245,9 +249,11 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         netRetries++
         reconnecting = true
         buffering = true
-        scope.launch {
+        retryJob?.cancel()
+        retryJob = scope.launch {
             delay(2_000L * netRetries)
-            load(id, pos * 10_000, mode)
+            // (Unless another video was picked meanwhile)
+            if (currentId == id) load(id, pos * 10_000, mode, startPaused = staysPaused(id))
         }
     }
 
@@ -274,6 +280,14 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     private var selection: PlaySelection? = null
     private var pendingApplied = true
     private var loadingId: String? = null
+
+    private var loadJob: Job? = null
+    private var retryJob: Job? = null
+    /** The current video was asked to wait before starting (SyncPlay) */
+    private var pausedStart = false
+
+    /** When a video has to be set up again: was it paused? Then it stays paused. */
+    private fun staysPaused(id: String?): Boolean = if (loadedId == id) !playWhenReady else pausedStart
 
     /** Starts [mrl] in libVLC at [startMs], paused or playing */
     private fun startMedia(mrl: String, startMs: Long, paused: Boolean, subs: List<org.phoenicx.nova.data.ExternalSub>) {
@@ -307,9 +321,18 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     ) {
         // While switching videos, don't save progress (it could land on the wrong episode)
         progressJob?.cancel()
+        // Only the newest request counts: a slow answer for the video before must not replace this one
+        loadJob?.cancel()
+        retryJob?.cancel()
+        pausedStart = startPaused
+        clearSubs()
         val leaving = loadedId?.takeIf { it != itemId && !offline }
         if (leaving != null && currentId == leaving) previousPos = where()
         val leavingSource = source
+        // The episode before: keep where it was left (or that it's finished), on this PC first
+        item?.takeIf { leaving != null && currentId == leaving && it.id == leaving }?.let {
+            WatchPosition.save(it, previousPos, duration, ended = finished || atEnd(), now = true)
+        }
         pendingSeek = null
         offline = false   // streaming from the server (a download goes through loadLocal)
         currentId = itemId
@@ -323,7 +346,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         finished = false
         buffering = true
         fresh = true
-        scope.launch {
+        loadJob = scope.launch {
             try {
                 if (leaving != null && leavingSource != null && loadedId == leaving) {
                     WatchSaver.stopped(leaving, leavingSource, previousPos)
@@ -350,23 +373,26 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
                 val it = itemD.await()
                 item = it
                 if (!pendingApplied && audioTracks().isNotEmpty()) applySelection()
+                refreshSubs()
                 // Watching a finished title again: take the "watched" tick off first, so the new
                 // progress is saved and it shows under Continue watching
                 if (!offline && it.played) {
-                    runCatching { api.setPlayed(itemId, false) }
+                    runCatching { api.setPlayed(itemId, false, byHand = false) }
+                    if (!isActive) return@launch
                     item = it.copy(played = false)
                 }
                 WatchSaver.started(itemId, src, startTicks)
                 startProgressLoop()
                 nextEpisode = null
                 if (it.isEpisode && it.seriesId != null) {
-                    nextEpisode = runCatching {
+                    val next = runCatching {
                         val all = api.episodes(it.seriesId)
                         // Specials (season 0) aren't "next" after a normal episode
                         val eps = if (it.parentIndexNumber == 0) all else all.filter { e -> e.parentIndexNumber != 0 }
                         val i = eps.indexOfFirst { e -> e.id == it.id }
                         if (i >= 0) eps.getOrNull(i + 1) else null
                     }.getOrNull()
+                    if (isActive) nextEpisode = next
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
@@ -384,6 +410,9 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     fun loadLocal(rec: org.phoenicx.nova.download.DownloadRec, startMs: Long) {
         val src = org.phoenicx.nova.download.Downloads.sourceFor(rec) ?: run { error = "This download is missing. Delete it and download it again."; return }
         progressJob?.cancel()
+        loadJob?.cancel()
+        retryJob?.cancel()
+        clearSubs()
         offline = true
         currentId = rec.id
         loadedId = rec.id
@@ -406,9 +435,14 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         nextEpisode = null
         // Save where you are, now and then
         progressJob = scope.launch {
+            var n = 0
             while (isActive) {
-                delay(10_000)
-                if (loadedId == rec.id) org.phoenicx.nova.download.Downloads.saveResume(rec.id, player?.status()?.time() ?: 0L)
+                delay(5_000)
+                if (loadedId == rec.id && !finished) {
+                    // (The whole downloads list is written each time, so not too often)
+                    if (++n % 4 == 0) org.phoenicx.nova.download.Downloads.saveResume(rec.id, where())
+                    keepPosition()
+                }
             }
         }
     }
@@ -416,9 +450,11 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     private fun startProgressLoop() {
         progressJob?.cancel()
         progressJob = scope.launch {
+            var n = 0
             while (isActive) {
-                delay(10_000)
-                report(paused = !isPlaying)
+                delay(5_000)
+                keepPosition()
+                if (++n % 2 == 0) report(paused = !isPlaying)
             }
         }
     }
@@ -437,12 +473,23 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         return if (t > 0) t else lastPos
     }
 
+    private fun atEnd() = runCatching { player?.status()?.state() }.getOrNull() == State.ENDED
+
+    /** Remember the place on this PC ([now]: PHOENIXA may be closing) */
+    private fun keepPosition(now: Boolean = false) {
+        val it = item ?: return
+        if (finished || loadedId != it.id || currentId != it.id) return
+        WatchPosition.save(it, where(), duration, now = now)
+    }
+
     /** Hands the place to the server for the last time (leaving the player, or the app is closing) */
     fun saveStopped() {
-        val src = source ?: return
         val id = loadedId ?: return
-        if (offline) return
-        WatchSaver.stopped(id, src, if (id == currentId) where() else previousPos)
+        // (A finished download has already been closed)
+        if (offline && finished) return
+        val pos = if (id == currentId) where() else previousPos
+        if (id == currentId) item?.takeIf { it.id == id }?.let { WatchPosition.save(it, pos, duration, ended = finished || atEnd(), now = true) }
+        WatchSaver.stopped(id, source.takeIf { !offline }, pos)
     }
 
     private fun report(paused: Boolean) {
@@ -452,7 +499,8 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         // Only for the video that's really in the player (not the previous episode while the next one loads)
         if (loadedId != it.id) return
         val ticks = where().coerceAtLeast(0) * 10_000
-        WatchSaver.progress(it.id, src, ticks, paused)
+        val chosen = selection?.takeIf { s -> s.mediaSourceId == null || s.mediaSourceId == src.mediaSourceId }
+        WatchSaver.progress(it.id, src, ticks, paused, chosen, unknownLength = it.runTimeTicks <= 0)
     }
 
     fun tick() {
@@ -499,8 +547,9 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         if (offline) {
             currentId?.let { id ->
                 org.phoenicx.nova.download.Downloads.saveResume(id, 0)
-                // Tell the server it's watched, if we're online (ignored when not)
-                CoroutineScope(Dispatchers.IO).launch { runCatching { api.setPlayed(id, true) } }
+                // Tell the server it's watched (later, when there's no internet now)
+                item?.let { WatchPosition.save(it, duration, duration, ended = true, now = true) }
+                WatchPosition.sync()
             }
             finished = true
             return
@@ -636,6 +685,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
             }
         } else {
             val cur = runCatching { p.subpictures().track() }.getOrDefault(-1)
+            val drawn = ownFirst   // PHOENIXA draws this one itself
             var anySelected = false
             subTracks().forEachIndexed { i, t ->
                 val idx = src?.let { subStreamIndex(it, i) }
@@ -646,7 +696,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
                     ext != null -> (Lang.name(ext.language) ?: ext.title) to "External file"
                     else -> t.description().ifBlank { "Subtitle ${i + 1}" } to ""
                 }
-                val sel = t.id() == cur
+                val sel = if (drawn != null) idx == drawn else t.id() == cur
                 if (sel) anySelected = true
                 out += TrackOption(label, detail, sel, t.id(), i, js?.language ?: ext?.language, idx)
             }
@@ -670,6 +720,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
             val shownExt = if (shown >= 0) subTracks().indexOfFirst { it.id() == shown }.takeIf { it >= 0 }
                 ?.let { src.externalSubs.getOrNull(it)?.index } else null
             when {
+                ownFirst != null -> ownFirst!!
                 cur?.subtitleIndex != null && cur.subtitleIndex >= 0 &&
                     streams.any { it.index == cur.subtitleIndex && !it.isTextSubtitle } -> cur.subtitleIndex
                 shownExt != null -> shownExt
@@ -687,7 +738,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     /** Start again from the current spot with the current choices (transcoding track changes) */
     private fun reloadHere() {
         val it = item ?: return
-        load(it.id, where().coerceAtLeast(0) * 10_000, mode, selection)
+        load(it.id, where().coerceAtLeast(0) * 10_000, mode, selection, startPaused = staysPaused(it.id))
     }
 
     fun select(type: Int, opt: TrackOption) {
@@ -715,7 +766,10 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
                 applySubtitle(selection!!)
                 return
             }
-            runCatching { p.subpictures().setTrack(opt.vlcId ?: -1) }
+            wantFirst = newSub
+            leaveOwn(newSub)
+            if (ownFirst == null) runCatching { p.subpictures().setTrack(opt.vlcId ?: -1) }
+            refreshSubs()
         }
         tracksVersion++
     }
@@ -747,9 +801,12 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     private fun applySubtitle(sel: PlaySelection) {
         val src = source ?: return
         val p = player ?: return
-        when (val want = sel.subtitleIndex) {
-            null -> {}
-            -1 -> runCatching { p.subpictures().setTrack(-1) }
+        val want = sel.subtitleIndex
+        if (want != null) { wantFirst = want; leaveOwn(want) }
+        when {
+            want == null -> {}
+            want == -1 -> runCatching { p.subpictures().setTrack(-1) }
+            ownFirst == want -> quietVlc()
             else -> {
                 val subs = subTracks()
                 val k = subs.indices.firstOrNull { subStreamIndex(src, it) == want }
@@ -757,6 +814,183 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
                 else if (src.isTranscoding) runCatching { p.subpictures().setTrack(-1) }
             }
         }
+        refreshSubs()
+    }
+
+    // ---- Subtitles PHOENIXA draws itself (SubtitleLayer): another look, or two at the same time ----
+
+    /** What the first and the second subtitle say right now */
+    var cues by mutableStateOf<List<SubCue>>(emptyList()); private set
+    var secondCues by mutableStateOf<List<SubCue>>(emptyList()); private set
+    /** The first subtitle's number when PHOENIXA draws it (null: libVLC does, or it's off) */
+    private var ownFirst by mutableStateOf<Int?>(null)
+    val drawsFirst: Boolean get() = ownFirst != null
+    /** The second subtitle's number (null = off) */
+    private var secondIndex by mutableStateOf<Int?>(null)
+    /** One is chosen and shown together with the first */
+    val secondOn: Boolean get() = secondIndex != null
+    /** libVLC draws the first one, at its fixed place at the bottom */
+    val firstElsewhere: Boolean get() = ownFirst == null
+    private var firstLines: List<SubCue> = emptyList()
+    private var secondLines: List<SubCue> = emptyList()
+    /** The first subtitle that was asked for (-1 = off, null = whatever libVLC shows) */
+    private var wantFirst: Int? = null
+    private var firstJob: Job? = null
+    private var secondJob: Job? = null
+    /** Subtitles already fetched for this title, and those that couldn't be */
+    private val texts = HashMap<String, List<SubCue>>()
+    private val noText = HashSet<String>()
+    private fun textKey(index: Int) = "${currentId}|${source?.mediaSourceId}|$index"
+
+    private fun clearSubs() {
+        firstJob?.cancel(); secondJob?.cancel()
+        cues = emptyList(); secondCues = emptyList(); firstLines = emptyList(); secondLines = emptyList()
+        ownFirst = null; secondIndex = null; wantFirst = null; noText.clear()
+    }
+
+    /** Another first subtitle (or none) is wanted now: stop drawing the old one */
+    private fun leaveOwn(index: Int?) {
+        if (ownFirst == index) return
+        firstJob?.cancel(); firstJob = null
+        ownFirst = null; firstLines = emptyList(); cues = emptyList()
+    }
+
+    /** libVLC switches a film's own subtitle on by itself: not while PHOENIXA draws the lines */
+    private fun quietVlc() {
+        val p = player ?: return
+        if (ownFirst != null && runCatching { p.subpictures().track() }.getOrDefault(-1) >= 0) runCatching { p.subpictures().setTrack(-1) }
+    }
+
+    /** The first subtitle's number (-1 = off) */
+    private fun firstIndex(): Int = ownFirst ?: wantFirst ?: tracks(TRACK_TEXT).firstOrNull { it.selected }?.streamIndex ?: -1
+
+    private fun subStream(index: Int) = source?.streams?.firstOrNull { it.type == "Subtitle" && it.index == index }
+
+    /** A first subtitle is on (the second one is shown next to it) */
+    fun firstSubOn(): Boolean = firstIndex() >= 0
+    /** The first one is made of pictures (Blu-ray, DVD): those can't be moved */
+    fun firstIsPicture(): Boolean = subStream(firstIndex())?.isTextSubtitle == false
+
+    private suspend fun textOf(index: Int): List<SubCue>? {
+        val src = source ?: return null
+        val id = currentId ?: return null
+        val key = textKey(index)
+        texts[key]?.let { return it }
+        val url = src.externalSubs.firstOrNull { it.index == index }?.url
+            ?: "${api.server}/Videos/$id/${src.mediaSourceId}/Subtitles/$index/0/Stream.vtt?ApiKey=${prefs.token}&api_key=${prefs.token}"
+        val got = SubText.load(url)
+        if (got != null) texts[key] = got else noText += key
+        return got
+    }
+
+    /**
+     * Decides who draws what. libVLC goes on showing a film's own subtitle in the usual look (it needs nothing from the
+     * server); with another look, or a second subtitle, PHOENIXA fetches the text and takes over when it's there.
+     */
+    fun refreshSubs(force: Boolean = false) {
+        if (source == null || currentId == null || !pendingApplied) return
+        chooseSecond()
+        val first = firstIndex()
+        val st = subStream(first)
+        val own = first >= 0 && st?.isTextSubtitle == true && textKey(first) !in noText && (st.isExternal || secondOn || SubLook.changed || force)
+        if (!own || ownFirst == first || firstJob?.isActive == true) return
+        val id = currentId
+        firstJob = scope.launch {
+            val lines = textOf(first)
+            if (currentId != id || firstIndex() != first) return@launch
+            if (lines == null) {
+                if (!st!!.isExternal) org.phoenicx.nova.platform.Toast.show("The server couldn't hand over this subtitle's text, so its look can't be changed.", long = true)
+                return@launch
+            }
+            firstLines = lines
+            ownFirst = first
+            quietVlc()
+            tracksVersion++
+        }
+    }
+
+    // ---- The second subtitle ----
+    /** A film remembers its own choice, a series one for all its episodes */
+    private fun secondKey(): String? = item?.takeIf { it.id == currentId }?.let { it.seriesId ?: it.id }
+
+    /** Subtitles that can be shown as the second one: text ones, except the one already shown first */
+    fun secondTracks(): List<TrackOption> {
+        val src = source ?: return emptyList()
+        val first = firstIndex()
+        if (first < 0) return emptyList()
+        return src.streams.filter { it.type == "Subtitle" && it.isTextSubtitle && it.index != first && textKey(it.index) !in noText }.map { s ->
+            val (label, detail) = Lang.label(s)
+            TrackOption(label, detail, s.index == secondIndex, null, -1, s.language, s.index)
+        }
+    }
+
+    /** Subtitles this video has that can't be the second one, because they're pictures (PGS, DVD) */
+    fun secondPictures(): List<Pair<String, String>> {
+        val first = firstIndex()
+        return source?.streams.orEmpty().filter { it.type == "Subtitle" && !it.isTextSubtitle && it.index != first }.map { Lang.label(it) }
+    }
+
+    /** The very track picked (a language can be there more than once); the language counts for the next episode */
+    private var secondPick: Int? = null
+    private var secondFor: Pair<String, String>? = null
+
+    /** Picked in the player: null = off */
+    fun selectSecond(opt: TrackOption?) {
+        secondPick = opt?.streamIndex
+        val choice = if (opt == null) "off" else opt.language ?: "?"
+        secondKey()?.let { prefs.setSecondSubFor(it, choice); secondFor = it to choice }
+        refreshSubs()
+        tracksVersion++
+    }
+
+    /** The second subtitle that belongs to this title */
+    private fun chooseSecond() {
+        val key = secondKey() ?: return
+        val want = secondFor?.takeIf { it.first == key }?.second ?: prefs.secondSubFor(key) ?: prefs.secondSubLang ?: "off"
+        val list = if (want == "off") emptyList() else secondTracks()
+        val same = list.filter { if (want == "?") it.language == null else Lang.same(it.language, want) }
+        val pick = same.firstOrNull { it.streamIndex != null && it.streamIndex == secondPick }
+            ?: same.firstOrNull { o -> subStream(o.streamIndex ?: -1)?.isForced != true } ?: same.firstOrNull()
+        val index = pick?.streamIndex
+        if (index == secondIndex) return
+        secondJob?.cancel()
+        secondIndex = index; secondLines = emptyList(); secondCues = emptyList()
+        if (index == null) return
+        val id = currentId
+        secondJob = scope.launch {
+            val slow = launch { delay(4_000); org.phoenicx.nova.platform.Toast.show("The server is getting the second subtitle ready. It appears by itself (a big film can take a few minutes).", long = true) }
+            val lines = textOf(index)
+            slow.cancel()
+            if (currentId != id || secondIndex != index) return@launch
+            if (lines == null) {
+                org.phoenicx.nova.platform.Toast.show("The server couldn't hand over the second subtitle (${pick.label}).", long = true)
+                secondIndex = null
+            } else secondLines = lines
+            tracksVersion++
+        }
+    }
+
+    private var clockAt = 0L
+    private var clockMs = -1L
+
+    /** The film's time, exact enough for subtitles (libVLC's own clock moves in steps of a quarter second) */
+    private fun exactTime(): Long {
+        pendingSeek?.let { return it }
+        val t = runCatching { player?.status()?.time() }.getOrNull() ?: return -1
+        val now = System.nanoTime()
+        if (t != clockMs) { clockMs = t; clockAt = now }
+        if (!isPlaying || buffering) return t
+        return t + (((now - clockAt) / 1_000_000).coerceAtMost(600) * speed).toLong()
+    }
+
+    /** Which lines are on now (called many times a second while there are any) */
+    fun subTick() {
+        val t = exactTime()
+        fun at(l: List<SubCue>) = if (t < 0 || l.isEmpty()) emptyList() else l.filter { t >= it.startMs && t < it.endMs }
+        val a = if (ownFirst != null) at(firstLines) else emptyList()
+        val b = if (secondIndex != null) at(secondLines) else emptyList()
+        if (a != cues) cues = a
+        if (b != secondCues) secondCues = b
     }
 
     // ---- Subtitles from the internet (the server's OpenSubtitles plugin) ----
@@ -766,10 +1000,26 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     }
 
     /** Download it to the server, then switch to it right here. Returns an error message, or null. */
-    suspend fun downloadSubtitle(sub: org.phoenicx.nova.data.RemoteSubs.Result): String? {
+    suspend fun downloadSubtitle(sub: RemoteSubs.Result, asSecond: Boolean = false): String? {
         val cur = item ?: return "Still loading"
-        val (added, err) = org.phoenicx.nova.data.RemoteSubs.download(cur.id, source?.mediaSourceId, sub)
+        val (added, err) = RemoteSubs.download(cur.id, source?.mediaSourceId, sub)
         if (added == null) return err
+        // Every track may have a new number now: keep the sound and the first subtitle on the same ones
+        source?.streams?.let { old ->
+            val now = RemoteSubs.streamsNow
+            val base = selection ?: PlaySelection(mediaSourceId = source?.mediaSourceId)
+            val sound = base.audioIndex ?: tracks(TRACK_AUDIO).firstOrNull { it.selected }?.streamIndex
+            val first = base.subtitleIndex ?: firstIndex()
+            selection = base.copy(audioIndex = RemoteSubs.renumber(sound, old, now), subtitleIndex = RemoteSubs.renumber(first, old, now))
+        }
+        texts.clear(); noText.clear()
+        if (asSecond) {
+            val lang = added.language ?: "?"
+            secondPick = added.index
+            secondKey()?.let { prefs.setSecondSubFor(it, lang); secondFor = it to lang }
+            reloadHere()
+            return null
+        }
         Lang.rememberSubtitle(added.language, off = false, seriesId = cur.seriesId)
         selection = (selection ?: PlaySelection(mediaSourceId = source?.mediaSourceId)).copy(subtitleIndex = added.index)
         reloadHere()

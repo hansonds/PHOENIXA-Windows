@@ -105,7 +105,10 @@ data class HomeRow(
     val items: List<Item>,
     val landscape: Boolean,
     val playOnClick: Boolean,
-)
+) {
+    /** "Recently Added": the server sends a new episode or season as just that, so it's shown as its series */
+    val latest get() = key.startsWith("latest-")
+}
 
 /** Lives for the whole session so Home keeps its place when you come back. */
 class HomeState {
@@ -115,16 +118,63 @@ class HomeState {
     var rows by mutableStateOf<List<HomeRow>>(emptyList())
     var heroIndex by mutableIntStateOf(0)
     var heroMode by mutableStateOf(true)
-    var focusedItem by mutableStateOf<Item?>(null)
     var focusedRow by mutableIntStateOf(0)
     var lastFocusKey: String? = null
+    /** TV: where the page was when a title was opened, for coming back to exactly that */
+    var place: Pair<Int, Int>? = null
     val listState = LazyListState()
     val rowStates = mutableMapOf<String, LazyListState>()
     var lastRefresh = 0L
 
     fun rowState(key: String) = rowStates.getOrPut(key) { LazyListState() }
 
-    suspend fun load(full: Boolean) = coroutineScope {
+    /** One load at a time, so an older answer can't overwrite a newer one */
+    private val loading = kotlinx.coroutines.sync.Mutex()
+    /** The last "something new was added" that Home has loaded */
+    var newsSeen = org.phoenicx.nova.notify.Push.news.intValue
+
+    /** Show [new]; a row left at its start stays there, so a title added in front is seen */
+    private fun show(new: List<HomeRow>) {
+        for (r in new) {
+            val st = rowStates[r.key] ?: continue
+            val first = rows.firstOrNull { it.key == r.key }?.items?.firstOrNull()?.id
+            if (first != r.items.firstOrNull()?.id && st.firstVisibleItemIndex == 0) st.requestScrollToItem(0)
+        }
+        rows = new
+    }
+
+    /** Titles were added or removed on the server: only the Recently Added rows change, everything else stays put */
+    suspend fun loadNew() {
+        val seen = org.phoenicx.nova.notify.Push.news.intValue
+        if (!loaded) return
+        loading.lock()
+        try {
+            coroutineScope {
+                val libs = api.libraries()
+                libsCache = libs
+                val fresh = libs.filter { it.collectionType in setOf("movies", "tvshows", "homevideos", null) }
+                    .map { lib -> lib to async { runCatching { api.latest(lib.id) }.getOrNull() } }
+                    .mapNotNull { (lib, d) ->
+                        val key = "latest-${lib.id}"
+                        // (No answer for one library: keep the row it had)
+                        val items = d.await() ?: rows.firstOrNull { it.key == key }?.items ?: return@mapNotNull null
+                        HomeRow(key, "Recently Added · ${lib.name}", items, landscape = false, playOnClick = false)
+                    }.filter { it.items.isNotEmpty() }
+                show(rows.filter { it.key == "resume" || it.key == "next" } + fresh + rows.filter { it.key == "fav" })
+            }
+            newsSeen = seen
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+        } finally { loading.unlock() }
+    }
+
+    suspend fun load(full: Boolean) {
+        loading.lock()
+        try { loadRows(full) } finally { loading.unlock() }
+    }
+
+    private suspend fun loadRows(full: Boolean) = coroutineScope {
         try {
             error = null
             val resumeD = async { runCatching { api.resume() }.getOrDefault(emptyList()) }
@@ -145,7 +195,7 @@ class HomeState {
                 }
                 list += HomeRow("fav", "My Favorites", favD.await(), landscape = false, playOnClick = false)
                 featured = featD.await()
-                rows = list.filter { it.items.isNotEmpty() }
+                show(list.filter { it.items.isNotEmpty() })
                 if (heroIndex >= featured.size) heroIndex = 0
             } else {
                 val r = resumeD.await()
@@ -177,7 +227,7 @@ class HomeState {
                         else -> updated.add(HomeRow("fav", "My Favorites", favs, landscape = false, playOnClick = false))
                     }
                 }
-                rows = updated
+                show(updated)
             }
             loaded = true
             lastRefresh = System.currentTimeMillis()
@@ -216,6 +266,18 @@ fun HomeScreen(nav: Navigator, state: HomeState) {
         } else null
         onPauseOrDispose { job?.cancel() }
     }
+    // A notification says something was added or removed: show it at once (also when Home was closed at that moment)
+    val news = org.phoenicx.nova.notify.Push.news.intValue
+    LaunchedEffect(news, state.loaded) {
+        if (state.loaded && news != state.newsSeen) {
+            state.loadNew()
+            nav.libraries.value = state.libsCache
+        }
+    }
+    // The server has just got a newer position: show it in Continue watching
+    val saved = org.phoenicx.nova.data.WatchPosition.version
+    val savedAtOpen = remember { saved }
+    LaunchedEffect(saved) { if (saved != savedAtOpen && state.loaded) state.load(full = false) }
 
     if (!state.loaded) {
         Column(Modifier.fillMaxSize()) {
@@ -305,7 +367,8 @@ fun HomeScreen(nav: Navigator, state: HomeState) {
                 TopNav(nav, Screen.Home)
             }
 
-            EdgeScroll(startMargin = 46.dp, endMargin = 24.dp) {
+            // (The end margin leaves room for the two lines under a poster)
+            EdgeScroll(startMargin = 46.dp, endMargin = 60.dp) {
                 LazyColumn(
                     state = state.listState,
                     modifier = Modifier
@@ -437,8 +500,9 @@ fun HomeScreen(nav: Navigator, state: HomeState) {
                             cardRequester = cardRequester,
                             onRowFocused = { heroArea = false; state.heroMode = false },
                             onClick = { item ->
+                                state.place = state.listState.run { firstVisibleItemIndex to firstVisibleItemScrollOffset }
                                 if (row.playOnClick) Launcher.play(context, scope, item)
-                                else nav.push(Screen.Detail(item.id))
+                                else nav.push(Screen.Detail(item.shownSeriesId?.takeIf { row.latest } ?: item.id))
                             },
                         )
                     }
@@ -456,6 +520,10 @@ fun HomeScreen(nav: Navigator, state: HomeState) {
             runCatching { heroRequester.requestFocus() }
         } else if (runCatching { cardRequester.requestFocus() }.isFailure) {
             heroArea = true; state.heroMode = true; goToHero()
+        } else if (NovaApp.instance.isTv) state.place?.let { (i, offset) ->
+            // The highlight alone can leave its row half below the screen
+            delay(60)
+            state.listState.scrollToItem(i, offset)
         }
     }
 }
@@ -488,13 +556,12 @@ private fun ContentRow(
                     val key = "${row.key}/${item.id}"
                     val req = if (state.lastFocusKey == key) cardRequester else null
                     val onFocused = {
-                        state.focusedItem = item
                         state.lastFocusKey = key
                     }
                     if (row.landscape) {
                         LandscapeCard(item, onClick = { onClick(item) }, width = UiScale.landscapeWidth, focusRequester = req, onFocused = onFocused)
                     } else {
-                        PosterCard(item, onClick = { onClick(item) }, width = UiScale.posterWidth, showTitle = true, focusRequester = req, onFocused = onFocused)
+                        PosterCard(item, onClick = { onClick(item) }, width = UiScale.posterWidth, showTitle = true, focusRequester = req, onFocused = onFocused, asSeries = row.latest)
                     }
                 }
             }

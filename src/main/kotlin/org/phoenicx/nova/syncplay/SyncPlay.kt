@@ -88,6 +88,7 @@ object SyncPlay {
     // ---- player link ----
     private var target: SyncTarget? = null
     private var awaitingReady = false
+    private var timePath = "/GetUtcTime"
     private var reportedBuffering = false
     private var suppressBufferingUntil = 0L
     private var bufferingCheck: kotlinx.coroutines.Job? = null
@@ -174,7 +175,8 @@ object SyncPlay {
                 ?: return emptyList<String>() to 0L
             else -> item
         }
-        val ticks = if (fromStart || start.played) 0L else start.playbackPositionTicks
+        val kept = org.phoenicx.nova.data.WatchPosition.resumeMs(start.id)?.times(10_000)
+        val ticks = if (fromStart) 0L else kept ?: if (start.played) 0L else start.playbackPositionTicks
         if (!start.isEpisode || start.seriesId == null) return listOf(start.id) to ticks
         // Episodes: this one and the ones after it, so the group carries on to the next episode together
         val all = api.episodes(start.seriesId)
@@ -196,7 +198,7 @@ object SyncPlay {
         val server = prefs.server.trimEnd('/')
         val token = prefs.token ?: return
         val url = server.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") +
-            "/socket?api_key=$token&deviceId=${prefs.deviceId}"
+            "/socket?ApiKey=$token&api_key=$token&deviceId=${prefs.deviceId}"
         val client = api.http.newBuilder().pingInterval(25, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
         val req = Request.Builder().url(url).header("Authorization", api.authHeader()).build()
         ws = client.newWebSocket(req, object : WebSocketListener() {
@@ -260,12 +262,14 @@ object SyncPlay {
                 var best: Pair<Long, Long>? = null   // (rtt, offset)
                 repeat(4) {
                     val t0 = System.currentTimeMillis()
-                    val (code, body) = runCatching { api.raw("GET", "/GetUtcTime") }.getOrElse { -1 to "" }
+                    val (code, body) = runCatching { api.raw("GET", timePath) }.getOrElse { -1 to "" }
                     val t3 = System.currentTimeMillis()
+                    // (Jellyfin 13 has it at a new address, with new names)
+                    if (code == 404) timePath = if (timePath == "/GetUtcTime") "/System/Time" else "/GetUtcTime"
                     if (code == 200) runCatching {
                         val o = JSONObject(body)
-                        val t1 = Instant.parse(o.getString("RequestReceptionTime")).toEpochMilli()
-                        val t2 = Instant.parse(o.getString("ResponseTransmissionTime")).toEpochMilli()
+                        val t1 = Instant.parse(o.optString("RequestReceptionTime").ifEmpty { o.getString("ReceiveTime") }).toEpochMilli()
+                        val t2 = Instant.parse(o.optString("ResponseTransmissionTime").ifEmpty { o.getString("RespondTime") }).toEpochMilli()
                         val rtt = (t3 - t0) - (t2 - t1)
                         val off = ((t1 - t0) + (t2 - t3)) / 2
                         if (best == null || rtt < best!!.first) best = rtt to off

@@ -2,6 +2,7 @@ package org.phoenicx.nova.data
 
 import org.phoenicx.nova.platform.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -53,7 +54,68 @@ class JellyfinApi(private val prefs: Prefs) {
         return if (tok.isNullOrEmpty()) base else "$base, Token=\"$tok\""
     }
 
+    // ---------- Servers before Jellyfin 10.9 ----------
+    // PHOENIXA uses the addresses Jellyfin has had since 10.9 (the ones before that disappear in newer
+    // versions). For an older server they're turned back into what it knows.
+
+    /** Known to be older than 10.9 (remembered, so pictures are right from the first moment) */
+    private fun isOld(base: String) = prefs.oldServer == base.trimEnd('/')
+    @Volatile private var newServer: String? = null
+
+    /** Asks the server once which version it is */
+    suspend fun findOutIfOld(): Boolean {
+        val base = server
+        if (isOld(base)) return true
+        if (newServer == base) return false
+        val v = JSONObject(request("GET", "/System/Info/Public")).optString("Version").split('.').map { it.toIntOrNull() ?: 0 }
+        val old = v.size >= 2 && (v[0] < 10 || (v[0] == 10 && v[1] < 9))
+        if (old) prefs.oldServer = base else newServer = base
+        return old
+    }
+
+    /** The address an old server has for the same thing (null: it's the same) */
+    private fun oldPath(path: String): String? {
+        val route = path.substringBefore('?')
+        val params = path.substringAfter('?', "").split('&').filter { it.isNotEmpty() }
+        val u = params.firstOrNull { it.startsWith("userId=") }?.substringAfter('=') ?: return null
+        val id = route.substringAfterLast('/')
+        val r = when {
+            route == "/UserViews" -> "/Users/$u/Views"
+            route == "/UserItems/Resume" -> "/Users/$u/Items/Resume"
+            route.startsWith("/UserItems/") -> "/Users/$u/Items/" + route.removePrefix("/UserItems/")
+            route.startsWith("/UserFavoriteItems/") -> "/Users/$u/FavoriteItems/$id"
+            route.startsWith("/UserPlayedItems/") -> "/Users/$u/PlayedItems/$id"
+            route == "/Items" || (route.startsWith("/Items/") && (route.count { it == '/' } == 2 || id == "LocalTrailers" || id == "SpecialFeatures")) -> "/Users/$u$route"
+            else -> return null
+        }
+        val rest = params.filterNot { it.startsWith("userId=") }
+        return if (rest.isEmpty()) r else r + "?" + rest.joinToString("&")
+    }
+
     private suspend fun call(
+        method: String,
+        path: String,
+        body: JSONObject? = null,
+        baseOverride: String? = null,
+        tokenOverride: String? = prefs.token,
+    ): String {
+        val old = if (baseOverride == null) oldPath(path) else null
+        if (old != null && isOld(server)) try {
+            return request(method, old, body, null, tokenOverride)
+        } catch (e: ApiException) {
+            if (e.code != 404 && e.code != 405) throw e
+            // Perhaps the server was updated since: the new address is tried below
+            prefs.oldServer = null
+        }
+        return try {
+            request(method, path, body, baseOverride, tokenOverride)
+        } catch (e: ApiException) {
+            if (old == null || e.code !in listOf(400, 404, 405) || !runCatching { findOutIfOld() }.getOrDefault(false)) throw e
+            request(method, old, body, null, tokenOverride)
+        }
+    }
+
+    private suspend fun request(
         method: String,
         path: String,
         body: JSONObject? = null,
@@ -77,7 +139,8 @@ class JellyfinApi(private val prefs: Prefs) {
             val text = resp.body?.string() ?: ""
             if (!resp.isSuccessful) {
                 val msg = when (resp.code) {
-                    401 -> "Wrong username or password"
+                    401 -> if (tokenOverride.isNullOrEmpty()) "Wrong username or password"
+                        else "This sign-in is no longer valid. Sign out and sign in again."
                     404 -> "Not found"
                     502, 503, 504 -> "The server is temporarily unavailable (${resp.code}). Please try again later."
                     else -> "Server error ${resp.code}"
@@ -85,6 +148,29 @@ class JellyfinApi(private val prefs: Prefs) {
                 throw ApiException(msg, resp.code)
             }
             text
+        }
+    }
+
+    /** The last part of a (possibly huge) text file, without holding all of it in memory */
+    suspend fun tail(path: String, maxBytes: Int): Triple<Int, String, Boolean> = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(server + path).header("Authorization", authHeader()).header("X-Emby-Authorization", authHeader()).build()
+        slowHttp.newCall(req).execute().use { resp ->
+            val ring = ByteArray(maxBytes)
+            var total = 0L
+            resp.body?.byteStream()?.let { input ->
+                val buf = ByteArray(32 * 1024)
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    for (i in 0 until n) ring[((total + i) % maxBytes).toInt()] = buf[i]
+                    total += n
+                }
+            }
+            val text = if (total <= maxBytes) String(ring, 0, total.toInt(), Charsets.UTF_8) else {
+                val at = (total % maxBytes).toInt()
+                String(ring.copyOfRange(at, maxBytes) + ring.copyOfRange(0, at), Charsets.UTF_8).substringAfter('\n')
+            }
+            Triple(resp.code, text, total > maxBytes)
         }
     }
 
@@ -149,8 +235,8 @@ class JellyfinApi(private val prefs: Prefs) {
     private suspend fun getObj(path: String) = JSONObject(call("GET", path))
     private suspend fun getItems(path: String): List<Item> {
         val txt = call("GET", path).trim()
-        return if (txt.startsWith("[")) JSONArray(txt).items()
-        else JSONObject(txt).optJSONArray("Items").items()
+        val list = if (txt.startsWith("[")) JSONArray(txt).items() else JSONObject(txt).optJSONArray("Items").items()
+        return list.distinctBy { it.id } // a title sent twice would crash the row that shows it
     }
 
     private fun JSONArray?.items(): List<Item> =
@@ -187,9 +273,13 @@ class JellyfinApi(private val prefs: Prefs) {
         prefs.saveCurrentAsProfile()
     }
 
+    /** Where a user's own picture is */
+    fun userImageUrl(base: String, id: String, tag: String): String =
+        if (isOld(base)) "$base/Users/$id/Images/Primary?tag=$tag" else "$base/UserImage?userId=$id&tag=$tag"
+
     /** A person's profile picture (null when they have none) */
-    fun userImage(p: Profile, w: Int = 300): String? =
-        p.imageTag?.let { "${p.server.trimEnd('/')}/Users/${p.userId}/Images/Primary?maxWidth=$w&quality=90&tag=$it" }
+    fun userImage(p: Profile): String? =
+        p.imageTag?.let { userImageUrl(p.server.trimEnd('/'), p.userId, it) }
 
     /** Returns (secret, code) */
     suspend fun quickConnectInitiate(base: String): Pair<String, String> {
@@ -251,7 +341,7 @@ class JellyfinApi(private val prefs: Prefs) {
     /** Try the photo even when the server didn't send a tag — many people still have one. */
     fun personImage(p: Person, w: Int = 240): String? = image(p.id, "Primary", p.imageTag, w)
 
-    suspend fun person(id: String): Item = Item.parse(getObj("/Users/$userId/Items/$id?Fields=Overview,ProductionLocations"))
+    suspend fun person(id: String): Item = Item.parse(getObj("/Items/$id?userId=$userId"))
 
     /**
      * Person details with biography. Tries the item endpoint, then the /Persons endpoint, and once more
@@ -259,7 +349,7 @@ class JellyfinApi(private val prefs: Prefs) {
      */
     suspend fun personWithBio(id: String, name: String): Item? {
         suspend fun byName(): Item? = runCatching {
-            Item.parse(getObj("/Persons/${enc(name)}?userId=$userId&Fields=Overview,ProductionLocations"))
+            Item.parse(getObj("/Persons/${enc(name)}?userId=$userId"))
         }.getOrNull()
         var best: Item? = runCatching { person(id) }.getOrNull()
         if (best?.overview.isNullOrBlank()) byName()?.let { if (best == null || it.overview.isNotBlank()) best = it }
@@ -273,7 +363,7 @@ class JellyfinApi(private val prefs: Prefs) {
 
     /** Movies and shows a person appears in */
     suspend fun filmography(personId: String): List<Item> = getItems(
-        "/Users/$userId/Items?PersonIds=$personId&Recursive=true&IncludeItemTypes=Movie,Series" +
+        "/Items?userId=$userId&PersonIds=$personId&Recursive=true&IncludeItemTypes=Movie,Series" +
             "&SortBy=ProductionYear,PremiereDate,SortName&SortOrder=Descending&Fields=$fields$imgParams"
     )
 
@@ -288,16 +378,16 @@ class JellyfinApi(private val prefs: Prefs) {
 
     fun userImage(): String {
         ownPicture.intValue
-        return "$server/Users/$userId/Images/Primary?maxWidth=120&quality=90&tag=${prefs.userImageTag ?: "none"}"
+        return userImageUrl(server, userId, prefs.userImageTag ?: "none")
     }
 
     // ---------- Browse ----------
 
-    private val fields = "Overview,Genres,PrimaryImageAspectRatio,ProductionYear,CommunityRating,OfficialRating,ChildCount,MediaStreams"
+    private val fields = "Overview,Genres,PrimaryImageAspectRatio,ChildCount,MediaStreams"
     private val imgParams = "&EnableImageTypes=Primary,Backdrop,Logo,Thumb&ImageTypeLimit=1"
 
     suspend fun libraries(): List<Library> {
-        val o = getObj("/Users/$userId/Views")
+        val o = getObj("/UserViews?userId=$userId")
         val arr = o.optJSONArray("Items") ?: return emptyList()
         return (0 until arr.length()).mapNotNull {
             val x = arr.optJSONObject(it) ?: return@mapNotNull null
@@ -307,15 +397,15 @@ class JellyfinApi(private val prefs: Prefs) {
     }
 
     suspend fun featured(limit: Int = 10): List<Item> = getItems(
-        "/Users/$userId/Items?IncludeItemTypes=Movie,Series&Recursive=true&SortBy=Random&Limit=$limit" +
+        "/Items?userId=$userId&IncludeItemTypes=Movie,Series&Recursive=true&SortBy=Random&Limit=$limit" +
             "&ImageTypes=Backdrop&HasOverview=true&Fields=$fields$imgParams&IsPlayed=false"
     ).ifEmpty {
-        getItems("/Users/$userId/Items?IncludeItemTypes=Movie,Series&Recursive=true&SortBy=Random&Limit=$limit" +
+        getItems("/Items?userId=$userId&IncludeItemTypes=Movie,Series&Recursive=true&SortBy=Random&Limit=$limit" +
             "&ImageTypes=Backdrop&Fields=$fields$imgParams")
     }
 
     suspend fun resume(): List<Item> = getItems(
-        "/Users/$userId/Items/Resume?Limit=20&MediaTypes=Video&Fields=$fields$imgParams"
+        "/UserItems/Resume?userId=$userId&Limit=20&MediaTypes=Video&Fields=$fields$imgParams"
     )
 
     suspend fun nextUp(): List<Item> = getItems(
@@ -327,33 +417,33 @@ class JellyfinApi(private val prefs: Prefs) {
     ).firstOrNull()
 
     suspend fun latest(parentId: String): List<Item> = getItems(
-        "/Users/$userId/Items/Latest?ParentId=$parentId&Limit=24&Fields=$fields$imgParams"
+        "/Items/Latest?userId=$userId&ParentId=$parentId&Limit=24&Fields=$fields$imgParams"
     )
 
-    /** What was added to the server most recently (movies, shows and episodes), newest first */
-    suspend fun newestAdded(limit: Int = 40): List<Item> = getItems(
-        "/Users/$userId/Items?SortBy=DateCreated&SortOrder=Descending&IncludeItemTypes=Movie,Series,Episode" +
-            "&Recursive=true&IsMissing=false&Limit=$limit&Fields=$fields$imgParams"
-    )
+    /** Changes whenever a movie or episode is added or removed: how many there are, and the newest one */
+    suspend fun libraryMark(): String {
+        val o = getObj("/Items?userId=$userId&Recursive=true&IncludeItemTypes=Movie,Episode&SortBy=DateCreated,SortName" +
+            "&SortOrder=Descending&Limit=1&EnableImages=false&EnableUserData=false")
+        return "${o.optInt("TotalRecordCount")}/${o.optJSONArray("Items")?.optJSONObject(0)?.optString("Id").orEmpty()}"
+    }
 
     suspend fun favorites(types: String = "Movie,Series", limit: Int = 40): List<Item> = getItems(
-        "/Users/$userId/Items?Filters=IsFavorite&IncludeItemTypes=$types&Recursive=true&SortBy=SortName&Limit=$limit&Fields=$fields$imgParams"
+        "/Items?userId=$userId&Filters=IsFavorite&IncludeItemTypes=$types&Recursive=true&SortBy=SortName&Limit=$limit&Fields=$fields$imgParams"
     )
 
     /** Fresh copies of these titles (watched tick, progress, favourite), for updating lists in place */
     suspend fun itemsByIds(ids: List<String>): List<Item> = ids.distinct().chunked(60).flatMap { part ->
-        getItems("/Users/$userId/Items?Ids=${part.joinToString(",")}&Fields=$fields$imgParams")
+        getItems("/Items?userId=$userId&Ids=${part.joinToString(",")}&Fields=$fields$imgParams")
     }
 
     suspend fun item(id: String): Item = Item.parse(
-        getObj("/Users/$userId/Items/$id?Fields=$fields,People,Taglines,Studios,MediaSources")
+        getObj("/Items/$id?userId=$userId")
     )
 
     /** Trailers, behind the scenes, deleted scenes… stored with the movie or show (not theme songs) */
     suspend fun extras(id: String): List<Item> {
         suspend fun get(kind: String): List<Item> =
-            runCatching { getItems("/Items/$id/$kind?UserId=$userId&Fields=$fields") }.getOrNull()
-                ?: runCatching { getItems("/Users/$userId/Items/$id/$kind?Fields=$fields") }.getOrDefault(emptyList())
+            runCatching { getItems("/Items/$id/$kind?userId=$userId") }.getOrDefault(emptyList())
         val trailers = get("LocalTrailers").map { if (it.extraType == null) it.copy(extraType = "Trailer") else it }
         val features = get("SpecialFeatures").filter { it.extraType !in setOf("ThemeSong", "ThemeVideo") }
         return (trailers + features).distinctBy { it.id }
@@ -369,7 +459,7 @@ class JellyfinApi(private val prefs: Prefs) {
 
     /** Items inside a collection (BoxSet) or folder */
     suspend fun children(parentId: String): List<Item> = getItems(
-        "/Users/$userId/Items?ParentId=$parentId&SortBy=ProductionYear,PremiereDate,SortName&SortOrder=Ascending&Fields=$fields$imgParams"
+        "/Items?userId=$userId&ParentId=$parentId&SortBy=ProductionYear,PremiereDate,SortName&SortOrder=Ascending&Fields=$fields$imgParams"
     )
 
     suspend fun similar(id: String): List<Item> = getItems(
@@ -383,7 +473,7 @@ class JellyfinApi(private val prefs: Prefs) {
             "boxsets" -> "&IncludeItemTypes=BoxSet"
             else -> ""
         }
-        val o = getObj("/Users/$userId/Items?ParentId=${lib.id}&Recursive=true$types&SortBy=$sortBy&SortOrder=$sortOrder" +
+        val o = getObj("/Items?userId=$userId&ParentId=${lib.id}&Recursive=true$types&SortBy=$sortBy&SortOrder=$sortOrder" +
             "&StartIndex=$start&Limit=$limit&Fields=$fields$imgParams")
         val arr = o.optJSONArray("Items")
         val list = if (arr == null) emptyList() else (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(Item::parse) }
@@ -391,15 +481,39 @@ class JellyfinApi(private val prefs: Prefs) {
     }
 
     suspend fun search(term: String): List<Item> = getItems(
-        "/Users/$userId/Items?SearchTerm=${enc(term)}&Recursive=true&IncludeItemTypes=Movie,Series,Episode&Limit=60&Fields=$fields$imgParams"
+        "/Items?userId=$userId&SearchTerm=${enc(term)}&Recursive=true&IncludeItemTypes=Movie,Series,Episode&Limit=60&Fields=$fields$imgParams"
     )
 
     suspend fun setFavorite(id: String, fav: Boolean) {
-        call(if (fav) "POST" else "DELETE", "/Users/$userId/FavoriteItems/$id")
+        call(if (fav) "POST" else "DELETE", "/UserFavoriteItems/$id?userId=$userId")
     }
 
-    suspend fun setPlayed(id: String, played: Boolean) {
-        call(if (played) "POST" else "DELETE", "/Users/$userId/PlayedItems/$id")
+    /** [byHand]: the user marked it, so a position remembered on this device no longer counts */
+    suspend fun setPlayed(id: String, played: Boolean, byHand: Boolean = true) {
+        if (byHand) WatchPosition.forget(id)
+        call(if (played) "POST" else "DELETE", "/UserPlayedItems/$id?userId=$userId")
+    }
+
+    /** What the server saved about a title for this user */
+    data class WatchState(val positionTicks: Long, val played: Boolean, val lastPlayedAt: Long)
+
+    suspend fun watchState(id: String): WatchState {
+        val u = getObj("/Items/$id?userId=$userId").optJSONObject("UserData") ?: JSONObject()
+        val at = u.optStringOrNull("LastPlayedDate")?.let { d ->
+            runCatching {
+                java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
+                    .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(d.take(19))?.time
+            }.getOrNull()
+        } ?: 0L
+        return WatchState(u.optLong("PlaybackPositionTicks"), u.optBoolean("Played"), at)
+    }
+
+    /** Writes the resume position itself (Jellyfin's own rules can throw a reported position away) */
+    suspend fun setPosition(id: String, ticks: Long, watchedAt: Long) {
+        val date = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(java.util.Date(watchedAt))
+        val body = JSONObject().put("PlaybackPositionTicks", ticks).put("Played", false).put("LastPlayedDate", date)
+        call("POST", "/UserItems/$id/UserData?userId=$userId", body)
     }
 
     // ---------- Playback ----------
@@ -424,7 +538,10 @@ class JellyfinApi(private val prefs: Prefs) {
         val playSessionId = o.optStringOrNull("PlaySessionId")
         val sources = o.optJSONArray("MediaSources") ?: throw ApiException("No playable media")
         val ms = (0 until sources.length()).mapNotNull { sources.optJSONObject(it) }
-            .let { all -> all.firstOrNull { it.optString("Id") == sel?.mediaSourceId } ?: all.firstOrNull() }
+            .let { all ->
+                all.firstOrNull { it.optString("Id") == sel?.mediaSourceId }
+                    ?: all.firstOrNull()
+            }
             ?: throw ApiException("No playable media")
         val msId = ms.optString("Id")
         val container = ms.optString("Container")
@@ -484,11 +601,11 @@ class JellyfinApi(private val prefs: Prefs) {
         return PlaybackSource(url, msId, playSessionId, transcoding, subs, embeddedAudio, embeddedSubs, allStreams, defA, defS)
     }
 
-    private fun progressBody(itemId: String, src: PlaybackSource, ticks: Long, paused: Boolean) = JSONObject()
+    private fun progressBody(itemId: String, src: PlaybackSource, ticks: Long?, paused: Boolean) = JSONObject()
         .put("ItemId", itemId)
         .put("MediaSourceId", src.mediaSourceId)
         .put("PlaySessionId", src.playSessionId ?: JSONObject.NULL)
-        .put("PositionTicks", ticks)
+        .put("PositionTicks", ticks ?: JSONObject.NULL)
         .put("IsPaused", paused)
         .put("CanSeek", true)
         .put("PlayMethod", if (src.isTranscoding) "Transcode" else "DirectPlay")
@@ -496,11 +613,28 @@ class JellyfinApi(private val prefs: Prefs) {
     suspend fun reportStart(itemId: String, src: PlaybackSource, ticks: Long) =
         runCatching { call("POST", "/Sessions/Playing", progressBody(itemId, src, ticks, false)) }
 
-    suspend fun reportProgress(itemId: String, src: PlaybackSource, ticks: Long, paused: Boolean) =
-        runCatching { call("POST", "/Sessions/Playing/Progress", progressBody(itemId, src, ticks, paused)) }
+    /** [ticks] null: still playing, but without a position (see PlayerController.report) */
+    suspend fun reportProgress(itemId: String, src: PlaybackSource, ticks: Long?, paused: Boolean, sel: PlaySelection? = null) =
+        runCatching {
+            // The sound and subtitles chosen: the server remembers them for this title on your other devices
+            call("POST", "/Sessions/Playing/Progress", progressBody(itemId, src, ticks, paused).apply {
+                sel?.audioIndex?.let { put("AudioStreamIndex", it) }
+                sel?.subtitleIndex?.let { put("SubtitleStreamIndex", it) }
+            })
+        }
 
     suspend fun reportStopped(itemId: String, src: PlaybackSource, ticks: Long) =
         runCatching { call("POST", "/Sessions/Playing/Stopped", progressBody(itemId, src, ticks, false)) }
+}
+
+/**
+ * Like runCatching, for work a newer request can replace (typing on, another filter): work that was
+ * replaced simply ends, instead of coming back as an "error" or an empty list over the newer answer.
+ */
+suspend inline fun <T> attempt(block: () -> T): Result<T> {
+    val r = runCatching(block)
+    if (r.isFailure) kotlinx.coroutines.currentCoroutineContext().ensureActive()
+    return r
 }
 
 /** The app's real version (e.g. 1.0.0), so the server's Devices page shows which PHOENIXA each device runs */

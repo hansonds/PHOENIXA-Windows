@@ -230,7 +230,7 @@ class TorviaApi(private val api: JellyfinApi) {
     )
 
     suspend fun search(query: String): List<TorviaTitle> =
-        get("/TorviaSearch/Search?query=${enc(query)}").optJSONArray("results").objects().map(::title)
+        get("/TorviaSearch/Search?query=${enc(query)}").optJSONArray("results").objects().map(::title).distinctBy { it.type + it.tmdbId }
 
     suspend fun details(type: String, tmdbId: Int): TorviaDetails {
         val o = get("/TorviaSearch/Title/$type/$tmdbId")
@@ -263,7 +263,7 @@ class TorviaApi(private val api: JellyfinApi) {
                     subtitles = it.str("subtitles"), container = it.str("container"),
                     isSeasonPack = it.optBoolean("isSeasonPack"),
                 )
-            },
+            }.distinctBy { it.hash + it.fileName },   // two sources can offer the very same file
             jellyfinItemId = o.strOrNull("jellyfinItemId"),
         )
     }

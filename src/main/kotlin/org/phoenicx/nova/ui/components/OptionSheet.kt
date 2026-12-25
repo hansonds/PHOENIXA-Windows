@@ -18,7 +18,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
@@ -65,7 +68,11 @@ fun OptionSheet(
     val startIndex = options.indexOfFirst { it.selected }.coerceAtLeast(0)
     // Take the remote's highlight, and keep trying for a moment in case the screen behind grabs it back
     var hasFocus by remember { mutableStateOf(false) }
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     LaunchedEffect(Unit) {
+        // Phones: a keyboard left open by the page behind would cover half the list
+        if (!org.phoenicx.nova.NovaApp.instance.isTv) { focus.clearFocus(); keyboard?.hide(); return@LaunchedEffect }
         repeat(8) { delay(80); if (!hasFocus) runCatching { requester.requestFocus() } }
     }
     BackHandler { onDismiss() }
@@ -74,6 +81,7 @@ fun OptionSheet(
         Modifier
             .fillMaxSize()
             .background(Nova.BgDeep.copy(alpha = 0.60f))
+            .imePadding() // phones: an open keyboard must not cover the end of the list
             .pointerInput(Unit) { detectTapGestures { onDismiss() } } // touch: tap outside to close
     ) {
         Column(
@@ -99,7 +107,13 @@ fun OptionSheet(
         ) {
             Text(title, style = NovaType.Title, color = Nova.Text)
             Spacer(Modifier.height(18.dp))
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(
+                // Start at the chosen one, so it can be highlighted even far down a long list
+                state = rememberLazyListState((startIndex - 2).coerceAtLeast(0)),
+                // Phones: the bottom bar floats over the page, so leave room to scroll the last ones above it
+                contentPadding = PaddingValues(bottom = org.phoenicx.nova.ui.theme.Lay.listBottom(0.dp)),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 items(options.size) { i ->
                     val o = options[i]
                     FocusSurface(
