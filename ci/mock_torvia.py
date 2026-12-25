@@ -55,7 +55,7 @@ STATE = {}   # what the server saved per title
 def state(i): return STATE.setdefault(i, {"PlaybackPositionTicks": 0, "Played": False})
 def st(kind, index, lang, codec, **k): return dict({"Type": kind, "Index": index, "Language": lang, "Codec": codec, "DisplayTitle": lang, "IsExternal": False, "IsTextSubtitleStream": kind == "Subtitle"}, **k)
 STREAMS = [st("Video", 0, None, "h264", Width=1280, Height=720, RealFrameRate=24), st("Audio", 1, "eng", "aac", Channels=2), st("Audio", 2, "mal", "ac3", Channels=6),
-           st("Subtitle", 3, "eng", "subrip"), st("Subtitle", 4, "ger", "subrip"), st("Subtitle", 5, "mal", "subrip", IsExternal=True), st("Subtitle", 6, "fre", "pgssub", IsTextSubtitleStream=False)]
+           st("Subtitle", 3, "eng", "subrip"), st("Subtitle", 4, "ger", "subrip"), st("Subtitle", 5, "mal", "subrip", IsExternal=True), st("Subtitle", 6, "fre", "pgssub", IsTextSubtitleStream=False, IsExternal=True)]
 WORDS = {3: "English line", 4: "Deutsche Zeile", 5: "\u0d2e\u0d32\u0d2f\u0d3e\u0d33\u0d02 \u0d35\u0d30\u0d3f"}
 def source(i): return {"Id": i, "Name": "Killer (2026) [tmdbid-1] - 1080p 8bit H.264 WEB-DL Hin+Mal+Kan", "Container": "mkv", "SupportsDirectPlay": True, "SupportsDirectStream": True,
                        "MediaStreams": [] if i == "film3" else STREAMS, "DefaultAudioStreamIndex": 1}

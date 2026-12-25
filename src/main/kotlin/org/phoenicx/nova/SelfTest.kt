@@ -646,7 +646,7 @@ object SelfTest {
         ok("password change", pw.size == 2 && pw[0].contains("\"NewPw\": \"new-one\"") && pw[1].contains("\"CurrentPw\": \"old-one\""), pw.joinToString())
 
         // ---- something new on the server: Home shows it by itself, an episode as its series ----
-        nav.tab(Screen.Home); delay(6000)
+        nav.reset(Screen.Home); delay(6000)
         org.phoenicx.nova.notify.Push.look()
         shot("N1-home")
         val before = calls().count { it == "GET /Items/Latest" }
