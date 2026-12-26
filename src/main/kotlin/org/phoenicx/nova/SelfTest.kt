@@ -449,7 +449,15 @@ object SelfTest {
         delay(1500); c?.seekBy(300_000); delay(100)
         val goal = c?.position ?: 0L
         PlayerHost.close(); delay(4000)
-        val d = savedAt(movie.id)
+        // (The public demo server doesn't always answer: ask again when it said nothing)
+        var d = -1L
+        for (n in 1..5) {
+            val r = runCatching { NovaApp.instance.api.watchState(movie.id) }
+            log("place on the server, try $n: ${r.getOrNull()?.let { "${it.positionTicks / 10_000} ms, watched ${it.played}" } ?: r.exceptionOrNull()}")
+            d = r.getOrNull()?.let { it.positionTicks / 10_000 } ?: -1L
+            if (kotlin.math.abs(d - goal) < 3_000) break
+            delay(2_000)
+        }
         ok("a jump right after resuming goes on from there, and is saved", goal > a + 250_000 && kotlin.math.abs(d - goal) < 3_000, "jumped to $goal ms, server has $d ms")
     }
 
