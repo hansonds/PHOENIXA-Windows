@@ -56,8 +56,8 @@ object Vlc {
         "--no-osd",
         "--quiet",
         "--avcodec-hw=any",
-        // Start after this much film is loaded. (Exact jumps, not key-frame jumps: watch parties need them.)
-        "--network-caching=2500",
+        // Start, and go on after a jump, once this much film is loaded. (Exact jumps, not key-frame jumps: watch parties need them.)
+        "--network-caching=1200",
         // While playing, keep loading ahead (up to 96 MB), so a slow moment of the internet doesn't interrupt the film
         "--prefetch-buffer-size=98304",
         // Never show broken (blocky) pictures after a pause or a jump: wait for the next whole frame

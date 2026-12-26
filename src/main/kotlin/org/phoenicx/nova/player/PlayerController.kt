@@ -112,10 +112,10 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     fun cycleFit() = setFit((videoFit + 1) % 3)
 
     fun applyFit() {
-        val p = player ?: return
         val ratio = "${screenW.coerceAtLeast(1)}:${screenH.coerceAtLeast(1)}"
-        runCatching {
-            when (videoFit) {
+        val fit = videoFit
+        cmd { p ->
+            when (fit) {
                 1 -> { p.video().setAspectRatio(null); p.video().setCropGeometry(ratio) }
                 2 -> { p.video().setCropGeometry(null); p.video().setAspectRatio(ratio) }
                 else -> { p.video().setCropGeometry(null); p.video().setAspectRatio(null) }
@@ -127,30 +127,58 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         // SyncPlay: everyone has to move at the same pace
         if (SyncPlay.inGroup && v != 1f) { SyncPlay.notice.value = System.nanoTime() to "Speed stays at 1× in SyncPlay"; return }
         speed = v
-        runCatching { player?.controls()?.setRate(v) }
+        cmd { it.controls().setRate(v) }
     }
 
     fun changeVolume(v: Int) {
         volume = v.coerceIn(0, 100)
         prefs.volume = volume
         if (muted && volume > 0) muted = false
-        runCatching { player?.audio()?.setVolume(volume) }
-        runCatching { player?.audio()?.isMute = muted }
+        val v2 = volume; cmd { it.audio().setVolume(v2) }
+        val m = muted; cmd { it.audio().isMute = m }
     }
 
     fun toggleMute() {
         muted = !muted
-        runCatching { player?.audio()?.isMute = muted }
+        val m = muted; cmd { it.audio().isMute = m }
+    }
+
+    // ---- libVLC gets its orders, and is asked where it is, on a thread of its own: on a slow line it can take
+    // a moment to answer, and the buttons must never wait for that ----
+    private val engine = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "player-engine").apply { isDaemon = true } }
+    /** What libVLC said last (asked ten times a second) */
+    @Volatile private var vlcTime = 0L
+    @Volatile private var vlcLength = 0L
+    @Volatile private var vlcState: State? = null
+    /** Goes up with each new video: an answer about the one before doesn't count */
+    @Volatile private var vlcRound = 0
+
+    private fun cmd(block: (EmbeddedMediaPlayer) -> Unit) {
+        val p = player ?: return
+        runCatching { engine.execute { runCatching { block(p) } } }
+    }
+
+    private fun ask(p: EmbeddedMediaPlayer) {
+        val round = vlcRound
+        val t = p.status().time(); val l = p.status().length(); val s = p.status().state()
+        if (round == vlcRound) { vlcTime = t; vlcLength = l; vlcState = s }
+    }
+
+    /** The last thing on libVLC's thread, once every order before it is done (stopping can take long on a slow line) */
+    fun closeEngine(last: () -> Unit) {
+        runCatching { engine.execute { runCatching(last) } }
+        engine.shutdown()
     }
 
     /** Called once by the player window, with the player drawing into its video area */
     fun attach(p: EmbeddedMediaPlayer) {
         player = p
+        engine.scheduleWithFixedDelay({ runCatching { ask(p) } }, 100, 100, java.util.concurrent.TimeUnit.MILLISECONDS)
         p.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
-            override fun playing(mediaPlayer: MediaPlayer) = ui { onPlaying() }
-            override fun paused(mediaPlayer: MediaPlayer) = ui { isPlaying = false; buffering = false; report(paused = true); syncState() }
+            override fun playing(mediaPlayer: MediaPlayer) = ui { vlcState = State.PLAYING; onPlaying() }
+            override fun paused(mediaPlayer: MediaPlayer) = ui { vlcState = State.PAUSED; isPlaying = false; buffering = false; report(paused = true); syncState() }
             override fun stopped(mediaPlayer: MediaPlayer) = ui { isPlaying = false }
-            override fun finished(mediaPlayer: MediaPlayer) = ui { isPlaying = false; onEnded() }
+            override fun finished(mediaPlayer: MediaPlayer) = ui { vlcState = State.ENDED; isPlaying = false; onEnded() }
             override fun error(mediaPlayer: MediaPlayer) = ui { onError() }
             override fun buffering(mediaPlayer: MediaPlayer, newCache: Float) = ui {
                 val b = newCache < 100f
@@ -172,7 +200,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         netRetries = 0
         reconnecting = false
         stallJob?.cancel()
-        player?.status()?.length()?.takeIf { it > 0 }?.let { duration = it }
+        vlcLength.takeIf { it > 0 }?.let { duration = it }
         report(paused = false)
         syncState()
         if (!pendingApplied) applySelection()
@@ -191,8 +219,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     }
 
     private fun syncState() {
-        val p = player ?: return
-        val st = runCatching { p.status().state() }.getOrNull()
+        val st = vlcState
         if (st == State.PLAYING || st == State.PAUSED || st == State.BUFFERING) SyncPlay.onPlayerState(this, buffering)
     }
 
@@ -299,15 +326,20 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         }.toTypedArray()
         playWhenReady = !paused
         isPlaying = false
-        val ok = runCatching { p.media().play(mrl, *opts) }.getOrDefault(false)
-        if (!ok) { error = "Couldn't open the video"; return }
-        runCatching { p.controls().setRate(speed) }
-        runCatching { p.audio().setVolume(volume); p.audio().isMute = muted }
+        vlcRound++; vlcTime = 0; vlcLength = 0; vlcState = State.OPENING
+        val rate = speed; val vol = volume; val mute = muted; val id = currentId
+        cmd {
+            if (!runCatching { p.media().play(mrl, *opts) }.getOrDefault(false)) { ui { if (currentId == id) error = "Couldn't open the video" }; return@cmd }
+            // (Questions asked while the video before was still closing don't count either)
+            vlcRound++
+            runCatching { p.controls().setRate(rate) }
+            runCatching { p.audio().setVolume(vol); p.audio().isMute = mute }
+        }
         applyFit()
         // Subtitle files next to the video (and online subtitles), added one after another in a fixed order
         if (subs.isNotEmpty()) scope.launch {
             delay(400)
-            subs.forEach { s -> runCatching { p.media().addSlave(MediaSlaveType.SUBTITLE, s.url, false) }; delay(150) }
+            subs.forEach { s -> cmd { it.media().addSlave(MediaSlaveType.SUBTITLE, s.url, false) }; delay(150) }
             delay(600)
             tracksVersion++
             if (!pendingApplied || selection?.subtitleIndex != null) applySubtitle(selection ?: autoSelection())
@@ -469,11 +501,11 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     private fun where(): Long {
         if (finished) return maxOf(duration, (item?.runTimeTicks ?: 0L) / 10_000, lastPos)
         pendingSeek?.let { return it }
-        val t = runCatching { player?.status()?.time() }.getOrNull() ?: 0L
+        val t = vlcTime
         return if (t > 0) t else lastPos
     }
 
-    private fun atEnd() = runCatching { player?.status()?.state() }.getOrNull() == State.ENDED
+    private fun atEnd() = vlcState == State.ENDED
 
     /** Remember the place on this PC ([now]: PHOENIXA may be closing) */
     private fun keepPosition(now: Boolean = false) {
@@ -504,8 +536,8 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     }
 
     fun tick() {
-        val p = player ?: return
-        val t = runCatching { p.status().time() }.getOrDefault(0L).coerceAtLeast(0)
+        if (player == null) return
+        val t = vlcTime.coerceAtLeast(0)
         // While a jump is on its way the bar stays at the new point instead of springing back
         val ps = pendingSeek
         if (ps != null) {
@@ -522,12 +554,12 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         // Frozen: says it's playing but the clock doesn't move. Nudge it after 8 s, reconnect after 20 s
         if (isPlaying && playWhenReady && !buffering && pendingSeek == null && t > 0 && t == lastTick && error == null) {
             frozenTicks++
-            if (frozenTicks == 16) runCatching { p.controls().setTime(t + 200) }
+            if (frozenTicks == 16) cmd { it.controls().setTime(t + 200) }
             if (frozenTicks == 40) { frozenTicks = 0; networkTrouble("The video stopped moving.") }
         } else frozenTicks = 0
         lastTick = t
         if (position > 0 && !buffering) lastPos = position
-        val d = runCatching { p.status().length() }.getOrDefault(0L)
+        val d = vlcLength
         if (d > 0) duration = d
         else if (duration == 0L) duration = (item?.runTimeTicks ?: 0) / 10_000
     }
@@ -576,20 +608,19 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     private var pausedAt = 0L
     private fun play() {
         playWhenReady = true
-        val p = player
         // After a long pause the server may have closed the connection: start reading again from the
         // same point (a clean picture, not blocks) instead of carrying on from a half-read stream
-        if (p != null && !offline && pausedAt > 0 && System.currentTimeMillis() - pausedAt > 20_000) {
-            val t = runCatching { p.status().time() }.getOrDefault(0L)
-            if (t > 0) runCatching { p.controls().setTime(t) }
+        if (!offline && pausedAt > 0 && System.currentTimeMillis() - pausedAt > 90_000) {
+            val t = vlcTime
+            if (t > 0) cmd { it.controls().setTime(t) }
         }
         pausedAt = 0L
-        runCatching { p?.controls()?.play() }
+        cmd { it.controls().play() }
     }
     private fun pause() {
         playWhenReady = false
         pausedAt = System.currentTimeMillis()
-        runCatching { player?.controls()?.setPause(true) }
+        cmd { it.controls().setPause(true) }
     }
 
     fun togglePlay() {
@@ -598,7 +629,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
             if (playWhenReady) SyncPlay.requestPause() else SyncPlay.requestUnpause()
             return
         }
-        val st = runCatching { player?.status()?.state() }.getOrNull()
+        val st = vlcState
         if (st == State.ENDED || st == State.STOPPED) {
             item?.let { load(it.id, 0, mode) }
             return
@@ -615,7 +646,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         pendingUntil = System.currentTimeMillis() + 4000
         position = target
         if (SyncPlay.inGroup) { SyncPlay.requestSeek(target); return }
-        runCatching { player?.controls()?.setTime(target) }
+        cmd { it.controls().setTime(target) }
     }
 
     /** Where a jump is going while it's on its way (the time and seek bar show it at once) */
@@ -640,6 +671,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         val nowMs = System.currentTimeMillis()
         val from = where()
         val target = (from + ms).coerceIn(0, if (duration > 0) duration - 1000 else Long.MAX_VALUE)
+        val more = nowMs - lastSeekAt < 900
         seekBurst = if (nowMs - lastSeekAt < 900 && seekBurst != 0L && (seekBurst > 0) == (ms > 0)) seekBurst + ms else ms
         lastSeekAt = nowMs
         seekBurstId++
@@ -648,14 +680,18 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         position = target
         seekJob?.cancel()
         seekJob = scope.launch {
-            delay(300)
+            // One press: at once. Several quickly: wait for the last one, so it loads only once
+            delay(if (more) 250 else 90)
             if (SyncPlay.inGroup) SyncPlay.requestSeek(target)
-            else runCatching { player?.controls()?.setTime(target) }
+            else cmd { it.controls().setTime(target) }
             pendingUntil = System.currentTimeMillis() + 4000
         }
     }
 
     // ---------------------------------------------------------------- tracks
+
+    private fun setSound(id: Int) = cmd { it.audio().setTrack(id); ui { tracksVersion++ } }
+    private fun setSub(id: Int) = cmd { it.subpictures().setTrack(id); ui { tracksVersion++ } }
 
     /** libVLC's audio tracks in file order (without "Disable") */
     private fun audioTracks(): List<uk.co.caprica.vlcj.player.base.TrackDescription> =
@@ -751,7 +787,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
             Lang.rememberAudio(opt.language, sid)
             selection = base.copy(audioIndex = opt.streamIndex ?: base.audioIndex)
             if (src?.isTranscoding == true) { reloadHere(); return }
-            opt.vlcId?.let { runCatching { p.audio().setTrack(it) } }
+            opt.vlcId?.let { setSound(it) }
         } else {
             val off = opt.vlcId == null && (opt.streamIndex == null || opt.streamIndex < 0)
             Lang.rememberSubtitle(opt.language, off = off, seriesId = sid)
@@ -768,7 +804,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
             }
             wantFirst = newSub
             leaveOwn(newSub)
-            if (ownFirst == null) runCatching { p.subpictures().setTrack(opt.vlcId ?: -1) }
+            if (ownFirst == null) setSub(opt.vlcId ?: -1)
             refreshSubs()
         }
         tracksVersion++
@@ -792,7 +828,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         val sel = selection ?: autoSelection()
         if (!src.isTranscoding) sel.audioIndex?.let { want ->
             val k = src.embeddedAudio.indexOf(want)
-            audioTracks().getOrNull(k)?.let { runCatching { p.audio().setTrack(it.id()) } }
+            audioTracks().getOrNull(k)?.let { setSound(it.id()) }
         }
         applySubtitle(sel)
         tracksVersion++
@@ -805,13 +841,13 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         if (want != null) { wantFirst = want; leaveOwn(want) }
         when {
             want == null -> {}
-            want == -1 -> runCatching { p.subpictures().setTrack(-1) }
+            want == -1 -> setSub(-1)
             ownFirst == want -> quietVlc()
             else -> {
                 val subs = subTracks()
                 val k = subs.indices.firstOrNull { subStreamIndex(src, it) == want }
-                if (k != null) runCatching { p.subpictures().setTrack(subs[k].id()) }
-                else if (src.isTranscoding) runCatching { p.subpictures().setTrack(-1) }
+                if (k != null) setSub(subs[k].id())
+                else if (src.isTranscoding) setSub(-1)
             }
         }
         refreshSubs()
@@ -857,8 +893,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
 
     /** libVLC switches a film's own subtitle on by itself: not while PHOENIXA draws the lines */
     private fun quietVlc() {
-        val p = player ?: return
-        if (ownFirst != null && runCatching { p.subpictures().track() }.getOrDefault(-1) >= 0) runCatching { p.subpictures().setTrack(-1) }
+        if (ownFirst != null) cmd { if (it.subpictures().track() >= 0) it.subpictures().setTrack(-1) }
     }
 
     /** The first subtitle's number (-1 = off) */
@@ -976,7 +1011,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     /** The film's time, exact enough for subtitles (libVLC's own clock moves in steps of a quarter second) */
     private fun exactTime(): Long {
         pendingSeek?.let { return it }
-        val t = runCatching { player?.status()?.time() }.getOrNull() ?: return -1
+        val t = vlcTime
         val now = System.nanoTime()
         if (t != clockMs) { clockMs = t; clockAt = now }
         if (!isPlaying || buffering) return t
@@ -1031,32 +1066,31 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     var onSyncStop: (() -> Unit)? = null
 
     override val syncItemId: String? get() = if (loadedId == currentId) currentId else null
-    override val syncPositionMs: Long get() = (runCatching { player?.status()?.time() }.getOrNull() ?: 0L).coerceAtLeast(0)
+    override val syncPositionMs: Long get() = vlcTime.coerceAtLeast(0)
     override val syncPlayWhenReady: Boolean get() = playWhenReady
     override val syncReady: Boolean get() {
-        val st = runCatching { player?.status()?.state() }.getOrNull()
+        val st = vlcState
         // Paused at the right point counts as ready (libVLC may not finish "loading" while paused)
         return st == State.PAUSED || (st == State.PLAYING && !buffering)
     }
     override fun syncLoad(itemId: String, startMs: Long) {
-        if (speed != 1f) { speed = 1f; runCatching { player?.controls()?.setRate(1f) } }
+        if (speed != 1f) { speed = 1f; cmd { it.controls().setRate(1f) } }
         load(itemId, startMs * 10_000, StreamMode.Direct, sel = null, startPaused = true)
     }
     override fun syncPlay() = play()
     override fun syncPause() = pause()
-    override fun syncSeek(ms: Long) { runCatching { player?.controls()?.setTime(ms) }; position = ms }
+    override fun syncSeek(ms: Long) { cmd { it.controls().setTime(ms) }; position = ms }
     override fun syncStop() { pause(); onSyncStop?.invoke() }
 
     fun release() {
         stallJob?.cancel()
-        val p = player
         val pos = where()
         if (offline) currentId?.let { id ->
             if (!finished && pos > 0) org.phoenicx.nova.download.Downloads.saveResume(id, pos)
         }
         progressJob?.cancel()
         saveStopped()
-        runCatching { p?.controls()?.stop() }
+        // (libVLC itself is stopped on its own thread, see PlayerHost.close)
         scope.cancel()
     }
 

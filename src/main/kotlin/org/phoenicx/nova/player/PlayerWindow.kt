@@ -375,14 +375,14 @@ object PlayerHost {
         cv?.isVisible = false
         pages.forEach { it.isVisible = true }
         f?.validate(); f?.repaint()
-        Thread {
+        c.closeEngine {
             runCatching { mp?.controls()?.stop() }
             runCatching { mp?.release() }
             SwingUtilities.invokeLater {
                 if (f != null && cv != null) { f.layeredPane.remove(cv); f.layeredPane.revalidate() }
                 if (f != null && f !== mainWindow) f.dispose()
             }
-        }.start()
+        }
         overlay?.dispose(); overlay = null
         frame = null
         videoCanvas = null

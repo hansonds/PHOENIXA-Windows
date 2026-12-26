@@ -200,6 +200,10 @@ fun PlayerScreen(
     LaunchedEffect(c.error) { if (c.error != null) { overlay = true; delay(80); refocus() } }
     LaunchedEffect(Unit) { delay(150); refocus() }
 
+    var lastClick by remember { mutableStateOf(0L) }
+    var clickJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val clicks = rememberCoroutineScope()
+
     // Position ticker
     LaunchedEffect(Unit) {
         while (true) { c.tick(); delay(500) }
@@ -332,10 +336,16 @@ fun PlayerScreen(
                             when {
                                 panel != Panel.None -> panel = Panel.None
                                 showInfo -> showInfo = false
-                                else -> { c.togglePlay(); overlay = true }
+                                // In a watch party each click pauses everyone: there, first see whether it's a double-click
+                                org.phoenicx.nova.syncplay.SyncPlay.inGroup -> {
+                                    if (clickJob?.isActive == true) { clickJob?.cancel(); fullscreenToggle() }
+                                    else clickJob = clicks.launch { delay(300); c.togglePlay(); overlay = true }
+                                }
+                                // Pause / play at once. The second click of a double-click takes that back and changes full screen
+                                System.currentTimeMillis() - lastClick < 320 -> { lastClick = 0L; c.togglePlay(); fullscreenToggle() }
+                                else -> { lastClick = System.currentTimeMillis(); c.togglePlay(); overlay = true }
                             }
                         },
-                        onDoubleTap = { fullscreenToggle() },
                     )
                 }
                 .pointerInput(Unit) {
@@ -639,7 +649,7 @@ private fun Overlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RoundIcon(Icons.Outlined.Replay10, null, size = 52) { c.seekBy(-10_000) }
-                PlayButton(c.isPlaying, playRequester) { c.togglePlay() }
+                PlayButton(c.playWhenReady, playRequester) { c.togglePlay() }
                 RoundIcon(Icons.Outlined.Forward10, null, size = 52) { c.seekBy(10_000) }
                 if (c.nextEpisode != null) RoundIcon(Icons.Filled.SkipNext, null, size = 52) { c.playNext() }
             }

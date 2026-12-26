@@ -89,20 +89,33 @@ class Store(name: String) {
         fun putBoolean(k: String, v: Boolean) = apply { puts[k] = v }
         fun remove(k: String) = apply { puts[k] = REMOVE }
         fun clear() = apply { clear = true }
-        fun commit(): Boolean { apply(); return true }
-        fun apply() {
+        fun commit(): Boolean { put(); write(); return true }
+        /** Counts at once; the file is written a moment later in the background, so no button waits for the disk */
+        fun apply() { put(); later() }
+        private fun put() {
             synchronized(lock) {
                 if (clear) values.keySet().toList().forEach { values.remove(it) }
                 puts.forEach { (k, v) -> if (v === REMOVE || v == null) values.remove(k) else values.put(k, v) }
-                save()
             }
         }
     }
 
-    private fun save() {
+    private val waiting = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun later() {
+        if (exiting) { write(); return }
+        if (!waiting.compareAndSet(false, true)) return
+        writer.schedule({ if (waiting.getAndSet(false)) write() }, 150, java.util.concurrent.TimeUnit.MILLISECONDS)
+        // (PHOENIXA began to close in between)
+        if (exiting && waiting.getAndSet(false)) write()
+    }
+
+    private val fileLock = Any()
+    private fun write() = synchronized(fileLock) {
+        val text = synchronized(lock) { values.toString() }
         runCatching {
             val tmp = File(file.parentFile, file.name + ".tmp")
-            tmp.writeText(values.toString())
+            tmp.writeText(text)
             runCatching {
                 java.nio.file.Files.move(
                     tmp.toPath(), file.toPath(),
@@ -110,9 +123,21 @@ class Store(name: String) {
                 )
             }.onFailure { tmp.copyTo(file, overwrite = true); tmp.delete() }
         }
+        Unit
     }
 
-    private companion object { val REMOVE = Any() }
+    init { all += this }
+
+    private companion object {
+        val REMOVE = Any()
+        val all = java.util.concurrent.CopyOnWriteArrayList<Store>()
+        val writer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "store-writer").apply { isDaemon = true } }
+        @Volatile var exiting = false
+        init {
+            // PHOENIXA closes: what's still waiting is written now, and everything after it straight away
+            Runtime.getRuntime().addShutdownHook(Thread { exiting = true; all.forEach { s -> if (s.waiting.getAndSet(false)) s.write() } })
+        }
+    }
 }
 
 /** Android code passed a "context" around; on Windows there is only the one app */
