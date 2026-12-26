@@ -730,6 +730,43 @@ object SelfTest {
         mode("down=0")
         ok("and the server gets it later", org.phoenicx.nova.data.WatchPosition.syncNow() && kotlin.math.abs(saved("film1").optLong("PlaybackPositionTicks") / 10_000 - at2) < 3_000, saved("film1").toString())
 
+        // ---- how quickly the player answers on a slow line (0.8 s to the server, 1.6 times the film's own speed) ----
+        mode("slow=1")
+        val q = open("film1", 10_000, org.phoenicx.nova.data.PlaySelection("film1", 1, -1)); delay(4000)
+        val vlc = q?.player
+        if (q != null && vlc != null) {
+            // The longest time the window couldn't react while [what] was done
+            suspend fun stall(what: suspend () -> Unit): Long {
+                var worst = 0L; var on = true
+                val t = kotlin.concurrent.thread {
+                    while (on) { val a = System.nanoTime(); runCatching { javax.swing.SwingUtilities.invokeAndWait { } }; worst = maxOf(worst, (System.nanoTime() - a) / 1_000_000); Thread.sleep(5) }
+                }
+                what(); delay(300); on = false
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { t.join(5000) }
+                return worst
+            }
+            suspend fun moving(from: Long): Long { // ms until the film runs on past [from]
+                val a = System.currentTimeMillis()
+                while (System.currentTimeMillis() - a < 25_000) { val now = vlc.status().time(); if (now > from + 150 && now < from + 9_000) break; delay(20) }
+                return System.currentTimeMillis() - a
+            }
+            log("speed: pause, window busy ${stall { q.togglePlay(); delay(700) }} ms")
+            var ms = 0L
+            var busy = stall { val at3 = vlc.status().time(); q.togglePlay(); ms = moving(at3) }
+            log("speed: play again after $ms ms, window busy $busy ms")
+            for (n in 1..3) {
+                delay(2500)
+                busy = stall { val to = q.position + 20_000; q.seekBy(20_000); ms = moving(to) }
+                log("speed: jump $n, film runs after $ms ms, window busy $busy ms")
+            }
+            delay(1500); q.togglePlay(); delay(25_000)
+            busy = stall { val at3 = vlc.status().time(); q.togglePlay(); ms = moving(at3) }
+            log("speed: play after a 25 s pause, film runs after $ms ms, window busy $busy ms")
+            q.seekBy(-60_000); delay(700)
+            busy = stall { val a = System.currentTimeMillis(); PlayerHost.close(); ms = System.currentTimeMillis() - a }
+            log("speed: closing while it loads took $ms ms, window busy $busy ms")
+        }
+        mode("slow=0")
         nav.tab(Screen.Home); delay(2000)
     }
 }

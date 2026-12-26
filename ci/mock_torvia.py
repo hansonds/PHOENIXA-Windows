@@ -50,7 +50,7 @@ LIBS[1]["LibraryOptions"].update(PreferredMetadataLanguage="", MetadataCountryCo
 
 # ---------- A film with two sounds and three subtitles, one whose length the server doesn't know, and a new episode ----------
 FILM = os.environ.get("PHX_FILM", "")
-MODE = {"down": False, "old": False, "new": False}
+MODE = {"down": False, "old": False, "new": False, "slow": False}
 STATE = {}   # what the server saved per title
 def state(i): return STATE.setdefault(i, {"PlaybackPositionTicks": 0, "Played": False})
 def st(kind, index, lang, codec, **k): return dict({"Type": kind, "Index": index, "Language": lang, "Codec": codec, "DisplayTitle": lang, "IsExternal": False, "IsTextSubtitleStream": kind == "Subtitle"}, **k)
@@ -201,6 +201,7 @@ class H(BaseHTTPRequestHandler):
             data = vtt(int(g.group(2))).encode()
             self.send_response(200); self.send_header("Content-Type", "text/vtt"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return True
         if re.match(r"^/Videos/film\d/stream", p):
+            if MODE["slow"]: time.sleep(0.8)   # a far-away server on a slow line
             size = os.path.getsize(FILM); r = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
             a = int(r.group(1)) if r else 0; e = int(r.group(2)) if r and r.group(2) else size - 1
             self.send_response(206 if r else 200); self.send_header("Content-Type", "video/x-matroska"); self.send_header("Accept-Ranges", "bytes"); self.send_header("Content-Length", str(e - a + 1))
@@ -211,6 +212,7 @@ class H(BaseHTTPRequestHandler):
                     f.seek(a); left = e - a + 1
                     while left > 0:
                         d = f.read(min(65536, left)); left -= len(d); self.wfile.write(d)
+                        if MODE["slow"]: time.sleep(65536 / (size / 120 * 1.6))
             except OSError: self.close_connection = True
             return True
         if p == "/Items/Latest":
