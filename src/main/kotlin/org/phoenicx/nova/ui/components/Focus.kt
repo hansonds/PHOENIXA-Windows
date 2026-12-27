@@ -105,6 +105,7 @@ fun FocusSurface(
     val lastBounds = remember { arrayOfNulls<androidx.compose.ui.geometry.Rect>(1) }
     LaunchedEffect(isFocused) {
         if (isFocused) {
+            InputMode.lit = token
             onFocused?.invoke()
             if (useShared) {
                 val known = lastBounds[0]
@@ -286,6 +287,8 @@ fun GridFocusEffect(gf: GridFocus, ready: Boolean, scrollTo: suspend (Int) -> Un
  * whichever it was, so the mouse and the keyboard never show two highlights at once.
  */
 object InputMode {
+    /** What is highlighted now (for the developer self-test) */
+    var lit: Any? = null
     var keyboard by mutableStateOf(false)
 }
 

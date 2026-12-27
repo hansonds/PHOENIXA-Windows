@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -137,19 +138,51 @@ object TvRemote {
     fun command(m: JSONObject): Boolean {
         if (!showing()) return false
         val d = m.optJSONObject("Data") ?: return false
-        when (m.optString("MessageType")) {
+        val type = m.optString("MessageType")
+        if (type != "GeneralCommand" && type != "Playstate" && type != "Play") return false
+        val volume = d.optString("Name").let { it.startsWith("Volume") || it == "ToggleMute" }
+        // One after another, in the order they were pressed
+        main.launch { turn.withLock { if (!volume) toFront(); runCatching { act(type, d) } } }
+        return true
+    }
+
+    private val turn = kotlinx.coroutines.sync.Mutex()
+
+    private fun active() = PlayerHost.topWindow?.isFocused == true
+
+    /**
+     * Someone presses the remote: PHOENIXA comes in front of other programs, as only the window in front has a
+     * highlight that can move. (Windows lets a program do that only just after a key press, so an empty one is sent.)
+     */
+    private suspend fun toFront() {
+        if (active()) return
+        val w = PlayerHost.topWindow ?: return
+        val u = user32
+        if (Os.isWindows && u != null) runCatching {
+            u.keybd_event(0, 0, 2, null)
+            val h = com.sun.jna.Native.getWindowPointer(w)
+            val here = kernel32?.GetCurrentThreadId() ?: 0
+            val front = u.GetForegroundWindow()?.let { u.GetWindowThreadProcessId(it, null) } ?: 0
+            val join = here != 0 && front != 0 && front != here && u.AttachThreadInput(here, front, true)
+            u.BringWindowToTop(h); u.SetForegroundWindow(h)
+            if (join) u.AttachThreadInput(here, front, false)
+        }
+        w.toFront(); w.requestFocus()
+        for (n in 1..25) { if (active()) return; delay(20) }
+    }
+
+    private fun act(type: String, d: JSONObject) {
+        when (type) {
             "GeneralCommand" -> general(d.optString("Name"), d.optJSONObject("Arguments") ?: JSONObject())
             "Playstate" -> when (val c = d.optString("Command")) {
                 "Stop" -> PlayerHost.close()
                 else -> PlayerHost.mediaButton?.invoke(c)
             }
             "Play" -> {
-                val id = d.optJSONArray("ItemIds")?.let { it.optString(d.optInt("StartIndex", 0)) }?.takeIf { it.isNotBlank() } ?: return true
+                val id = d.optJSONArray("ItemIds")?.let { it.optString(d.optInt("StartIndex", 0)) }?.takeIf { it.isNotBlank() } ?: return
                 if (d.optString("PlayCommand", "PlayNow") == "PlayNow") PlayerActivity.start(null, id, d.optLong("StartPositionTicks", 0))
             }
-            else -> return false
         }
-        return true
     }
 
     private fun general(name: String, args: JSONObject) {
@@ -176,7 +209,16 @@ object TvRemote {
     /** Counts up when the phone asks for Home (NovaRoot goes there) */
     val home = androidx.compose.runtime.mutableIntStateOf(0)
 
-    private interface User32 : com.sun.jna.Library { fun keybd_event(key: Byte, scan: Byte, flags: Int, extra: com.sun.jna.Pointer?) }
+    private interface User32 : com.sun.jna.Library {
+        fun keybd_event(key: Byte, scan: Byte, flags: Int, extra: com.sun.jna.Pointer?)
+        fun GetForegroundWindow(): com.sun.jna.Pointer?
+        fun SetForegroundWindow(h: com.sun.jna.Pointer): Boolean
+        fun BringWindowToTop(h: com.sun.jna.Pointer): Boolean
+        fun GetWindowThreadProcessId(h: com.sun.jna.Pointer, process: com.sun.jna.ptr.IntByReference?): Int
+        fun AttachThreadInput(from: Int, to: Int, on: Boolean): Boolean
+    }
+    private interface Kernel32 : com.sun.jna.Library { fun GetCurrentThreadId(): Int }
+    private val kernel32 by lazy { runCatching { com.sun.jna.Native.load("kernel32", Kernel32::class.java) }.getOrNull() }
     private val user32 by lazy { runCatching { com.sun.jna.Native.load("user32", User32::class.java) }.getOrNull() }
 
     /** Windows' own volume, with its display on the screen, like the volume keys of a keyboard */
@@ -186,7 +228,7 @@ object TvRemote {
         user32?.keybd_event(key.toByte(), 0, 1 or 2, null)
     }
 
-    /** A press of a key in PHOENIXA's window: also when another window has the keyboard, and never in that one */
+    /** A press of a key in PHOENIXA's own window, never in another program */
     private fun press(code: Int) {
         val target = keysOf(PlayerHost.topWindow ?: return) ?: return
         InputMode.keyboard = true

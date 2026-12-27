@@ -415,6 +415,7 @@ object SelfTest {
         delay(5000)
         val (id, at) = java.io.File(System.getenv("PHX_POS")).readText().trim().split(" ")
         val now = savedAt(id)
+        log("this PC noted ${org.phoenicx.nova.data.WatchPosition.lastMs(id)} ms, all sent: ${org.phoenicx.nova.data.WatchPosition.syncNow()}; server now ${savedAt(id)} ms")
         ok("closing the window saves the place", kotlin.math.abs(now - at.toLong()) < 3_000, "left at $at ms, server has $now ms")
         log("DONE failures=$failures")
         delay(500)
@@ -809,8 +810,11 @@ object SelfTest {
         // Another program has the keyboard, as when the PC is used from the sofa
         val other = java.awt.Frame("other").apply { setBounds(0, 0, 220, 120); isVisible = true; toFront(); requestFocus() }
         delay(800)
-        press("MoveDown"); press("MoveRight")
-        ok("remote: arrows highlight tiles", org.phoenicx.nova.ui.components.InputMode.keyboard)
+        val seen = mutableListOf<Any?>()
+        suspend fun moved(c: String) { press(c); delay(300); seen += org.phoenicx.nova.ui.components.InputMode.lit }
+        moved("MoveDown"); moved("MoveDown"); moved("MoveRight"); moved("MoveRight")
+        ok("remote: PHOENIXA comes to the front", PlayerHost.mainWindow?.isFocused == true)
+        ok("remote: arrows move the highlight", seen.takeLast(3).toSet().size == 3 && null !in seen.takeLast(3), "${seen.toSet().size} different tiles in 4 presses")
         shot("R1-remote-home", screenRect())
         press("GoToSearch"); ok("remote: search", nav.current == Screen.Search, nav.current.toString())
         send("/Sessions/$session/Command", org.json.JSONObject().put("Name", "SendString").put("Arguments", org.json.JSONObject().put("String", filmName.take(5)))); delay(2500)
@@ -828,7 +832,9 @@ object SelfTest {
             delay(4500)   // (the controls have gone)
             val a = pc.position; press("MoveRight"); delay(500); ok("remote: → jumps ahead", pc.position > a + 8_000, "$a → ${pc.position}")
             press("Select"); ok("remote: OK pauses", !pc.playWhenReady)
-            press("MoveUp"); press("MoveRight"); shot("R3-remote-player", screenRect())
+            other.toFront(); other.requestFocus(); delay(500)
+            seen.clear(); moved("MoveLeft"); moved("MoveRight"); moved("MoveRight"); shot("R3-remote-player", screenRect())
+            ok("remote: from button to button in the player", seen.toSet().size >= 2 && null !in seen, "${seen.toSet().size} different buttons")
             play("PlayPause"); ok("remote: ▶/❚❚", pc.playWhenReady)
             val b = pc.position; play("Rewind"); delay(600); ok("remote: rewind", pc.position < b, "$b → ${pc.position}")
             val v = pc.volume; press("VolumeDown"); press("VolumeUp"); ok("remote: volume keys leave the film's own volume", pc.volume == v)
