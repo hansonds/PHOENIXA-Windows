@@ -1,0 +1,23 @@
+{
+"The downloaded file is missing from this PC": "डाउनलोड की गई फ़ाइल इस PC पर नहीं है",
+"The file is missing from this PC · download again to watch": "फ़ाइल इस PC पर नहीं है · देखने के लिए फिर से डाउनलोड करें",
+"Open folder": "फ़ोल्डर खोलें",
+"Downloads are kept in PHOENIXA's own folder on this PC and play right here, also without internet (handy when travelling with a laptop). If a file goes missing, you can download it again.": "डाउनलोड इस PC पर PHOENIXA के अपने फ़ोल्डर में रहते हैं और बिना इंटरनेट भी यहीं चलते हैं। फ़ाइल खो जाए तो फिर से डाउनलोड कर सकते हैं।",
+"Sharper picture": "ज़्यादा साफ़ तस्वीर",
+"HD films on a bigger screen, with the graphics card's AI upscaling (RTX, newer AMD and Intel). Uses more power. 4K and HDR films stay as they are": "बड़ी स्क्रीन पर HD फ़िल्में, ग्राफ़िक्स कार्ड की AI अपस्केलिंग से (RTX, नए AMD और Intel)। ज़्यादा बिजली लगती है। 4K और HDR फ़िल्में वैसी ही रहती हैं",
+"Messages from the server": "सर्वर के संदेश",
+"On: messages from your server owner show at the top of PHOENIXA (even during a film) and as a Windows notification": "चालू: सर्वर मालिक के संदेश PHOENIXA में सबसे ऊपर (फ़िल्म के दौरान भी) और Windows सूचना के रूप में दिखते हैं",
+"Messages show at the top of PHOENIXA only. Turn on to also get a Windows notification": "संदेश सिर्फ़ PHOENIXA में सबसे ऊपर दिखते हैं। Windows सूचना भी चाहिए तो चालू करें",
+"Check that Windows shows PHOENIXA's notifications": "देखें कि Windows, PHOENIXA की सूचनाएँ दिखाता है या नहीं",
+"Notifications work. Messages from your server will look like this.": "सूचनाएँ काम कर रही हैं। सर्वर के संदेश ऐसे दिखेंगे।",
+"Sent. It should appear at the bottom right of your screen.": "भेज दी। यह स्क्रीन के नीचे दाईं ओर दिखनी चाहिए।",
+"Windows didn't allow it. Check Settings → System → Notifications.": "Windows ने अनुमति नहीं दी। Settings → System → Notifications देखें।",
+"Drag or ▲ ▼ to move · Mouse wheel or ◀ ▶ to resize": "हिलाने के लिए खींचें या ▲ ▼ · आकार के लिए माउस व्हील या ◀ ▶",
+"With the mouse or the arrow keys": "माउस या तीर वाली कुंजियों से",
+"The first subtitle is made of pictures, so its look can't be changed.": "पहला सबटाइटल तस्वीरों का है, इसलिए उसका रूप नहीं बदल सकता।",
+"The server is getting the second subtitle ready. It appears by itself (a big film can take a few minutes).": "सर्वर दूसरा सबटाइटल तैयार कर रहा है। यह अपने-आप आ जाएगा (बड़ी फ़िल्म में कुछ मिनट लग सकते हैं)।",
+"The server couldn't hand over the second subtitle ({0}).": "सर्वर दूसरा सबटाइटल ({0}) नहीं दे सका।",
+"The server couldn't hand over this subtitle's text, so its look can't be changed.": "सर्वर इस सबटाइटल का टेक्स्ट नहीं दे सका, इसलिए इसका रूप नहीं बदल सकता।",
+"A JPG, PNG or WebP from this PC. The middle of the photo is used.": "इस PC से JPG, PNG या WebP। फ़ोटो का बीच का हिस्सा लिया जाता है।",
+"Full screen": "फ़ुल स्क्रीन"
+}

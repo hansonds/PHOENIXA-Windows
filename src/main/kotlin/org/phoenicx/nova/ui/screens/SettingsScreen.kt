@@ -229,9 +229,9 @@ fun SettingsScreen(nav: Navigator, onSignOut: () -> Unit) {
             run {
                 var notify by remember { mutableStateOf(prefs.notifyNewTitles) }
                 var testMsg by remember { mutableStateOf<String?>(null) }
-                SectionLabel(tr("Notifications")
+                SectionLabel(tr("Notifications"))
                 SettingRow(
-                    ")Messages from the server",
+                    tr("Messages from the server"),
                     if (notify) tr("On: messages from your server owner show at the top of PHOENIXA (even during a film) and as a Windows notification")
                     else tr("Messages show at the top of PHOENIXA only. Turn on to also get a Windows notification"),
                     if (notify) tr("On") else tr("Off"),

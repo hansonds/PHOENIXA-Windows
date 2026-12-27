@@ -215,7 +215,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         if (buffering) {
             stallJob = scope.launch {
                 delay(if (transcoding) 90_000 else 45_000)
-                if (buffering && playWhenReady && error == null) networkTrouble("The server is taking too long to respond.")
+                if (buffering && playWhenReady && error == null) networkTrouble(tr("The server is taking too long to respond."))
             }
         }
     }
@@ -391,17 +391,13 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
                 val srcD = scope.async {
                     val direct = streamMode == StreamMode.Direct
                     val progressive = streamMode == StreamMode.Progressive
-                    val first = api.playbackInfo(
+                    api.playbackInfo(
                         itemId, startTicks,
                         if (direct) DeviceProfile.get() else DeviceProfile.converting(progressive),
                         allowDirect = direct,
                         forceDirect = direct && prefs.directPlayOnly,
                         sel = sel,
                     )
-                    // The server wants to convert it: ask again, with the largest size this device can play
-                    if (direct && first.isTranscoding && !DeviceProfile.converts4k)
-                        api.playbackInfo(itemId, startTicks, DeviceProfile.converting(false), allowDirect = false, sel = sel)
-                    else first
                 }
                 val src = srcD.await()
                 // If the server can't direct play it, we're really transcoding (HLS)
@@ -473,7 +469,6 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         )
         startMedia(src.url, startMs, false, src.externalSubs)
         nextEpisode = null
-        watchBig(src)
         // Save where you are, now and then
         progressJob = scope.launch {
             var n = 0
@@ -943,7 +938,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
             val lines = textOf(first)
             if (currentId != id || firstIndex() != first) return@launch
             if (lines == null) {
-                if (!st!!.isExternal) org.phoenicx.nova.platform.Toast.show("The server couldn't hand over this subtitle's text, so its look can't be changed.", long = true)
+                if (!st!!.isExternal) org.phoenicx.nova.platform.Toast.show(tr("The server couldn't hand over this subtitle's text, so its look can't be changed."), long = true)
                 return@launch
             }
             firstLines = lines
@@ -1002,12 +997,12 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         if (index == null) return
         val id = currentId
         secondJob = scope.launch {
-            val slow = launch { delay(4_000); org.phoenicx.nova.platform.Toast.show("The server is getting the second subtitle ready. It appears by itself (a big film can take a few minutes).", long = true) }
+            val slow = launch { delay(4_000); org.phoenicx.nova.platform.Toast.show(tr("The server is getting the second subtitle ready. It appears by itself (a big film can take a few minutes)."), long = true) }
             val lines = textOf(index)
             slow.cancel()
             if (currentId != id || secondIndex != index) return@launch
             if (lines == null) {
-                org.phoenicx.nova.platform.Toast.show("The server couldn't hand over the second subtitle (${pick.label}).", long = true)
+                org.phoenicx.nova.platform.Toast.show(tr("The server couldn't hand over the second subtitle ({0}).", pick.label), long = true)
                 secondIndex = null
             } else secondLines = lines
             tracksVersion++

@@ -1,0 +1,23 @@
+{
+"The downloaded file is missing from this PC": "பதிவிறக்கிய கோப்பு இந்த PC-யில் இல்லை",
+"The file is missing from this PC · download again to watch": "கோப்பு இந்த PC-யில் இல்லை · பார்க்க மீண்டும் பதிவிறக்கவும்",
+"Open folder": "கோப்புறையைத் திற",
+"Downloads are kept in PHOENIXA's own folder on this PC and play right here, also without internet (handy when travelling with a laptop). If a file goes missing, you can download it again.": "பதிவிறக்கங்கள் இந்த PC-யில் PHOENIXA-வின் சொந்தக் கோப்புறையில் இருக்கும்; இணையம் இல்லாமலும் இங்கே இயங்கும். கோப்பு காணாமல் போனால் மீண்டும் பதிவிறக்கலாம்.",
+"Sharper picture": "கூடுதல் தெளிவான படம்",
+"HD films on a bigger screen, with the graphics card's AI upscaling (RTX, newer AMD and Intel). Uses more power. 4K and HDR films stay as they are": "பெரிய திரையில் HD படங்கள், கிராபிக்ஸ் கார்டின் AI மூலம் தெளிவாகும் (RTX, புதிய AMD, Intel). அதிக மின்சாரம் எடுக்கும். 4K, HDR படங்கள் அப்படியே இருக்கும்",
+"Messages from the server": "சர்வரின் செய்திகள்",
+"On: messages from your server owner show at the top of PHOENIXA (even during a film) and as a Windows notification": "ஆன்: சர்வர் உரிமையாளரின் செய்திகள் PHOENIXA-வின் மேலே (படத்தின் போதும்) மற்றும் Windows அறிவிப்பாகவும் தெரியும்",
+"Messages show at the top of PHOENIXA only. Turn on to also get a Windows notification": "செய்திகள் PHOENIXA-வின் மேலே மட்டும் தெரியும். Windows அறிவிப்பும் வேண்டுமெனில் ஆன் செய்யவும்",
+"Check that Windows shows PHOENIXA's notifications": "PHOENIXA-வின் அறிவிப்புகளை Windows காட்டுகிறதா எனப் பார்க்கவும்",
+"Notifications work. Messages from your server will look like this.": "அறிவிப்புகள் வேலை செய்கின்றன. சர்வரின் செய்திகள் இப்படி இருக்கும்.",
+"Sent. It should appear at the bottom right of your screen.": "அனுப்பப்பட்டது. திரையின் கீழ் வலதுபுறம் தெரியும்.",
+"Windows didn't allow it. Check Settings → System → Notifications.": "Windows அனுமதிக்கவில்லை. Settings → System → Notifications பார்க்கவும்.",
+"Drag or ▲ ▼ to move · Mouse wheel or ◀ ▶ to resize": "நகர்த்த இழுக்கவும் அல்லது ▲ ▼ · அளவுக்கு மவுஸ் சக்கரம் அல்லது ◀ ▶",
+"With the mouse or the arrow keys": "மவுஸ் அல்லது அம்பு விசைகளால்",
+"The first subtitle is made of pictures, so its look can't be changed.": "முதல் சப்டைட்டில் படங்களால் ஆனது, அதனால் அதன் தோற்றத்தை மாற்ற முடியாது.",
+"The server is getting the second subtitle ready. It appears by itself (a big film can take a few minutes).": "சர்வர் இரண்டாவது சப்டைட்டிலைத் தயார் செய்கிறது. அது தானாகவே வரும் (பெரிய படத்துக்குச் சில நிமிடங்கள் ஆகலாம்).",
+"The server couldn't hand over the second subtitle ({0}).": "சர்வரால் இரண்டாவது சப்டைட்டிலை ({0}) தர முடியவில்லை.",
+"The server couldn't hand over this subtitle's text, so its look can't be changed.": "சர்வரால் இந்த சப்டைட்டிலின் எழுத்தைத் தர முடியவில்லை, அதனால் தோற்றத்தை மாற்ற முடியாது.",
+"A JPG, PNG or WebP from this PC. The middle of the photo is used.": "இந்த PC-யிலிருந்து JPG, PNG அல்லது WebP. படத்தின் நடுப்பகுதி பயன்படும்.",
+"Full screen": "முழுத்திரை"
+}

@@ -1,0 +1,23 @@
+{
+"The downloaded file is missing from this PC": "Die geladene Datei fehlt auf diesem PC",
+"The file is missing from this PC · download again to watch": "Die Datei fehlt auf diesem PC · zum Ansehen neu laden",
+"Open folder": "Ordner öffnen",
+"Downloads are kept in PHOENIXA's own folder on this PC and play right here, also without internet (handy when travelling with a laptop). If a file goes missing, you can download it again.": "Downloads liegen in PHOENIXAs eigenem Ordner auf diesem PC und laufen hier auch ohne Internet. Fehlt eine Datei, kannst du sie neu laden.",
+"Sharper picture": "Schärferes Bild",
+"HD films on a bigger screen, with the graphics card's AI upscaling (RTX, newer AMD and Intel). Uses more power. 4K and HDR films stay as they are": "HD-Filme auf einem größeren Bildschirm mit der KI-Hochskalierung der Grafikkarte (RTX, neuere AMD und Intel). Braucht mehr Strom. 4K- und HDR-Filme bleiben, wie sie sind",
+"Messages from the server": "Nachrichten vom Server",
+"On: messages from your server owner show at the top of PHOENIXA (even during a film) and as a Windows notification": "Ein: Nachrichten des Serverbesitzers erscheinen oben in PHOENIXA (auch während eines Films) und als Windows-Benachrichtigung",
+"Messages show at the top of PHOENIXA only. Turn on to also get a Windows notification": "Nachrichten erscheinen nur oben in PHOENIXA. Einschalten, um auch eine Windows-Benachrichtigung zu bekommen",
+"Check that Windows shows PHOENIXA's notifications": "Prüfen, ob Windows die Benachrichtigungen von PHOENIXA zeigt",
+"Notifications work. Messages from your server will look like this.": "Benachrichtigungen funktionieren. So sehen Nachrichten von deinem Server aus.",
+"Sent. It should appear at the bottom right of your screen.": "Gesendet. Sie sollte unten rechts auf dem Bildschirm erscheinen.",
+"Windows didn't allow it. Check Settings → System → Notifications.": "Windows hat es nicht erlaubt. Sieh unter Einstellungen → System → Benachrichtigungen nach.",
+"Drag or ▲ ▼ to move · Mouse wheel or ◀ ▶ to resize": "Verschieben: ziehen oder ▲ ▼ · Größe: Mausrad oder ◀ ▶",
+"With the mouse or the arrow keys": "Mit der Maus oder den Pfeiltasten",
+"The first subtitle is made of pictures, so its look can't be changed.": "Der erste Untertitel besteht aus Bildern, sein Aussehen lässt sich nicht ändern.",
+"The server is getting the second subtitle ready. It appears by itself (a big film can take a few minutes).": "Der Server bereitet den zweiten Untertitel vor. Er erscheint von selbst (bei großen Filmen kann es ein paar Minuten dauern).",
+"The server couldn't hand over the second subtitle ({0}).": "Der Server konnte den zweiten Untertitel ({0}) nicht liefern.",
+"The server couldn't hand over this subtitle's text, so its look can't be changed.": "Der Server konnte den Text dieses Untertitels nicht liefern, sein Aussehen lässt sich nicht ändern.",
+"A JPG, PNG or WebP from this PC. The middle of the photo is used.": "Ein JPG, PNG oder WebP von diesem PC. Die Mitte des Fotos wird verwendet.",
+"Full screen": "Vollbild"
+}

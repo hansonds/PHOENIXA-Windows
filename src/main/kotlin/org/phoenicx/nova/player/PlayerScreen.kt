@@ -286,8 +286,8 @@ fun PlayerScreen(
                     Key.I -> { showInfo = !showInfo; overlay = true; true }
                     Key.Q, Key.Menu -> { panel = Panel.Quick; true }
                     Key.Home -> { c.seekTo(0f); seekFlash++; true }
-                    Key.Comma -> if (e.isCtrlPressed) false else { c.changeSpeed(((c.speed * 100 - 25) / 100).coerceAtLeast(0.5f)); Toast.show("Speed ${speedLabel(c.speed)}"); true }
-                    Key.Period -> { c.changeSpeed(((c.speed * 100 + 25) / 100).coerceAtMost(2f)); Toast.show("Speed ${speedLabel(c.speed)}"); true }
+                    Key.Comma -> if (e.isCtrlPressed) false else { c.changeSpeed(((c.speed * 100 - 25) / 100).coerceAtLeast(0.5f)); Toast.show(tr("Speed") + " " + speedLabel(c.speed)); true }
+                    Key.Period -> { c.changeSpeed(((c.speed * 100 + 25) / 100).coerceAtMost(2f)); Toast.show(tr("Speed") + " " + speedLabel(c.speed)); true }
                     Key.Z -> { c.cycleFit(); Toast.show(c.videoFitLabel); true }
                     else -> false
                 }
@@ -573,7 +573,7 @@ private fun Overlay(
             Modifier.padding(start = 48.dp, top = 32.dp).hoverControls(onHoverControls),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            RoundIcon(Icons.AutoMirrored.Outlined.ArrowBack, "Back (Esc)") { onBack() }
+            RoundIcon(Icons.AutoMirrored.Outlined.ArrowBack, tr("Back") + " (Esc)") { onBack() }
             Spacer(Modifier.width(6.dp))
             RoundIcon(Icons.Outlined.ClosedCaption, tr("Subtitles")) { onPanel(Panel.Subtitles) }
             RoundIcon(Icons.Outlined.SurroundSound, tr("Audio")) { onPanel(Panel.Audio) }
@@ -595,14 +595,14 @@ private fun Overlay(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (c.mode != StreamMode.Direct) {
-                Text(c.mode.label.uppercase(), style = NovaType.Caption, color = Nova.Gold)
+                Text(tr(c.mode.label).uppercase(), style = NovaType.Caption, color = Nova.Gold)
                 Spacer(Modifier.width(6.dp))
             }
             RoundIcon(
                 if (c.muted || c.volume == 0) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
-                "Mute (M) · scroll to change the volume", active = c.muted,
+                tr("Mute") + " (M)", active = c.muted,
             ) { c.toggleMute(); onVolume(if (c.muted) 0f else c.volume / 100f) }
-            RoundIcon(if (fullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen, "Full screen (F)") { onFullscreen() }
+            RoundIcon(if (fullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen, tr("Full screen") + " (F)") { onFullscreen() }
         }
 
         // Info: synopsis + cast
@@ -778,7 +778,7 @@ private fun SeekBubble(ms: Long, trigger: Int) {
     }
     val forward = ms >= 0
     val secs = kotlin.math.abs(ms) / 1000
-    val label = if (secs >= 60 && secs % 60 == 0L) "${secs / 60} min" else if (secs >= 60) "${secs / 60} min ${secs % 60} s" else "$secs seconds"
+    val label = if (secs >= 60 && secs % 60 == 0L) "${secs / 60} min" else if (secs >= 60) "${secs / 60} min ${secs % 60} s" else tr("{0} seconds", secs)
     AnimatedVisibility(visible, enter = fadeIn(tween(120)), exit = fadeOut(tween(350))) {
         Box(Modifier.fillMaxSize()) {
             Box(
@@ -946,10 +946,10 @@ private fun SubLookPanel(c: PlayerController, onAdjust: (Int) -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(80); runCatching { first.requestFocus() } }
     val two = c.secondOn
-    val how = "With the mouse or the arrow keys"
+    val how = tr("With the mouse or the arrow keys")
     val picture = remember(c.tracksVersion) { c.firstIsPicture() }
-    PanelFrame("Subtitle look", "For every video on this PC") {
-        if (picture) item { Text("The first subtitle is made of pictures, so its look can't be changed.", style = NovaType.Label, color = Nova.Gold) }
+    PanelFrame(tr("Subtitle look"), tr("For every video on this device")) {
+        if (picture) item { Text(tr("The first subtitle is made of pictures, so its look can't be changed."), style = NovaType.Label, color = Nova.Gold) }
         item { PanelRow(if (two) tr("Move and resize the first") else tr("Move and resize"), how, requester = first) { onAdjust(1) } }
         if (two) {
             item { PanelRow(tr("Move and resize the second"), how) { onAdjust(2) } }

@@ -1,0 +1,23 @@
+{
+"The downloaded file is missing from this PC": "ഡൗൺലോഡ് ചെയ്ത ഫയൽ ഈ PC-യിൽ കാണുന്നില്ല",
+"The file is missing from this PC · download again to watch": "ഫയൽ ഈ PC-യിൽ ഇല്ല · കാണാൻ വീണ്ടും ഡൗൺലോഡ് ചെയ്യുക",
+"Open folder": "ഫോൾഡർ തുറക്കുക",
+"Downloads are kept in PHOENIXA's own folder on this PC and play right here, also without internet (handy when travelling with a laptop). If a file goes missing, you can download it again.": "ഡൗൺലോഡുകൾ ഈ PC-യിൽ PHOENIXA-യുടെ സ്വന്തം ഫോൾഡറിൽ സൂക്ഷിക്കും. ഇന്റർനെറ്റ് ഇല്ലാതെയും ഇവിടെ കാണാം. ഫയൽ നഷ്ടപ്പെട്ടാൽ വീണ്ടും ഡൗൺലോഡ് ചെയ്യാം.",
+"Sharper picture": "കൂടുതൽ വ്യക്തമായ ചിത്രം",
+"HD films on a bigger screen, with the graphics card's AI upscaling (RTX, newer AMD and Intel). Uses more power. 4K and HDR films stay as they are": "വലിയ സ്ക്രീനിൽ HD സിനിമകൾ ഗ്രാഫിക്സ് കാർഡിന്റെ AI ഉപയോഗിച്ച് വ്യക്തമാക്കും (RTX, പുതിയ AMD, Intel). കൂടുതൽ വൈദ്യുതി എടുക്കും. 4K, HDR സിനിമകൾക്ക് മാറ്റമില്ല",
+"Messages from the server": "സെർവറിൽ നിന്നുള്ള സന്ദേശങ്ങൾ",
+"On: messages from your server owner show at the top of PHOENIXA (even during a film) and as a Windows notification": "ഓൺ: സെർവർ ഉടമയുടെ സന്ദേശങ്ങൾ PHOENIXA-യുടെ മുകളിലും (സിനിമയ്ക്കിടയിലും) Windows അറിയിപ്പായും കാണാം",
+"Messages show at the top of PHOENIXA only. Turn on to also get a Windows notification": "സന്ദേശങ്ങൾ PHOENIXA-യുടെ മുകളിൽ മാത്രം കാണാം. Windows അറിയിപ്പും വേണമെങ്കിൽ ഓണാക്കുക",
+"Check that Windows shows PHOENIXA's notifications": "PHOENIXA-യുടെ അറിയിപ്പുകൾ Windows കാണിക്കുന്നുണ്ടോ എന്ന് നോക്കുക",
+"Notifications work. Messages from your server will look like this.": "അറിയിപ്പുകൾ പ്രവർത്തിക്കുന്നു. സെർവറിൽ നിന്നുള്ള സന്ദേശങ്ങൾ ഇങ്ങനെയിരിക്കും.",
+"Sent. It should appear at the bottom right of your screen.": "അയച്ചു. സ്ക്രീനിന്റെ താഴെ വലതുവശത്ത് കാണാം.",
+"Windows didn't allow it. Check Settings → System → Notifications.": "Windows അനുവദിച്ചില്ല. Settings → System → Notifications നോക്കുക.",
+"Drag or ▲ ▼ to move · Mouse wheel or ◀ ▶ to resize": "നീക്കാൻ വലിക്കുക അല്ലെങ്കിൽ ▲ ▼ · വലുപ്പത്തിന് മൗസ് വീൽ അല്ലെങ്കിൽ ◀ ▶",
+"With the mouse or the arrow keys": "മൗസ് കൊണ്ടോ അമ്പടയാള കീകൾ കൊണ്ടോ",
+"The first subtitle is made of pictures, so its look can't be changed.": "ആദ്യ സബ്ടൈറ്റിൽ ചിത്രരൂപത്തിലാണ്, അതിനാൽ രൂപം മാറ്റാനാവില്ല.",
+"The server is getting the second subtitle ready. It appears by itself (a big film can take a few minutes).": "സെർവർ രണ്ടാം സബ്ടൈറ്റിൽ തയ്യാറാക്കുന്നു. അത് തനിയെ വരും (വലിയ സിനിമയ്ക്ക് കുറച്ച് മിനിറ്റ് എടുക്കാം).",
+"The server couldn't hand over the second subtitle ({0}).": "രണ്ടാം സബ്ടൈറ്റിൽ ({0}) സെർവറിന് തരാനായില്ല.",
+"The server couldn't hand over this subtitle's text, so its look can't be changed.": "ഈ സബ്ടൈറ്റിലിന്റെ എഴുത്ത് സെർവറിന് തരാനായില്ല, അതിനാൽ രൂപം മാറ്റാനാവില്ല.",
+"A JPG, PNG or WebP from this PC. The middle of the photo is used.": "ഈ PC-യിലെ JPG, PNG അല്ലെങ്കിൽ WebP. ഫോട്ടോയുടെ നടുഭാഗം ഉപയോഗിക്കും.",
+"Full screen": "ഫുൾ സ്ക്രീൻ"
+}

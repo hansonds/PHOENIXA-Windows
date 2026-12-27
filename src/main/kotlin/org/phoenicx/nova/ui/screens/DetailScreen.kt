@@ -254,7 +254,7 @@ fun DetailScreen(nav: Navigator, itemId: String) {
         if (error != null && !opening) CenterMessage(if (missing) tr("Title not found") else tr("Something went wrong"), error) {
             if (otherUser != null) NovaButton(tr("Switch profile"), primary = true, onClick = {
                 // Opens again once someone is chosen
-                org.phoenicx.nova.MainActivity.pendingOpen.value = itemId
+                org.phoenicx.nova.MainScreen.pendingOpen.value = itemId
                 nav.push(Screen.Profiles)
             })
             else if (missing) NovaButton(tr("Home"), primary = true, onClick = { nav.tab(Screen.Home) })
