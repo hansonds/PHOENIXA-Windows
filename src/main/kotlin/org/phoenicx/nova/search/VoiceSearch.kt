@@ -1,5 +1,6 @@
 package org.phoenicx.nova.search
 
+import org.phoenicx.nova.i18n.tr
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.Mic

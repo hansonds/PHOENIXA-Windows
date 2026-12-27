@@ -1,5 +1,7 @@
 package org.phoenicx.nova.data
 
+import org.phoenicx.nova.i18n.tr
+
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -15,9 +17,9 @@ class TorviaSettingsApi(private val api: JellyfinApi) {
         val msg = runCatching { JSONObject(body).let { it.optString("message").ifBlank { it.optString("Message") } } }.getOrNull()
         throw AdminException(
             msg?.takeIf { it.isNotBlank() } ?: when (code) {
-                401, 403 -> "Only server admins can do this."
-                404 -> "The server doesn't have this (is Torvia up to date?)."
-                else -> "The server answered with error $code."
+                401, 403 -> tr("Only server admins can do this.")
+                404 -> tr("The server doesn't have this (is Torvia up to date?).")
+                else -> tr("The server answered with error {0}.", code)
             }
         )
     }
@@ -59,8 +61,8 @@ class TorviaSettingsApi(private val api: JellyfinApi) {
     suspend fun removeAdd(id: String): String {
         val (code, text) = api.raw("DELETE", "/TorviaSearch/Adds/" + java.net.URLEncoder.encode(id, "UTF-8"), once = true)
         val o = obj(text)
-        if (code !in 200..299) throw AdminException(o.optString("message").ifBlank { "Couldn't remove it (error $code)." })
-        return o.optString("message").ifBlank { if (o.optBoolean("deletedFromTorBox")) "Removed, and deleted from TorBox." else "Removed." }
+        if (code !in 200..299) throw AdminException(o.str("message").ifBlank { tr("Couldn't remove it (error {0}).", code) })
+        return o.str("message").ifBlank { if (o.optBoolean("deletedFromTorBox")) tr("Removed, and deleted from TorBox.") else tr("Removed.") }
     }
 
     suspend fun pushStatus(): JSONObject = obj(get("/TorviaPush/Admin/Status"))

@@ -85,6 +85,8 @@ fun main() {
     val app = NovaApp.create()
     app.startUp()
     SelfTest.signIn()
+    // A phone can be the remote of this PC, like of a TV
+    org.phoenicx.nova.remote.TvRemote.start()
 
     // Pictures: shared memory cache, and up to 250 MB on disk (oldest removed first)
     SingletonImageLoader.setSafe { ctx ->
@@ -130,6 +132,7 @@ fun main() {
             onCloseRequest = {
                 saveBounds()
                 PlayerHost.shutdown()
+                org.phoenicx.nova.remote.TvRemote.stop()
                 Notifier.remove()
                 exitApplication()
             },
@@ -174,6 +177,7 @@ fun main() {
                 window.addWindowFocusListener(object : java.awt.event.WindowFocusListener {
                     override fun windowGainedFocus(e: java.awt.event.WindowEvent) {
                         if (leftAt > 0 && System.currentTimeMillis() - leftAt > 30_000 && !PlayerHost.isOpen) AppLifecycle.resumed()
+                        org.phoenicx.nova.season.Season.lookAgain() // (perhaps in another country now)
                     }
                     override fun windowLostFocus(e: java.awt.event.WindowEvent) { leftAt = System.currentTimeMillis() }
                 })
@@ -246,6 +250,7 @@ fun NovaRoot() {
         org.phoenicx.nova.data.WatchPosition.sync()
         homeState = HomeState()
         nav.libraries.value = emptyList()
+        nav.librariesKnown.value = false
         nav.torvia.value = null
         nav.libraryPos.clear()
     }
@@ -277,6 +282,33 @@ fun NovaRoot() {
     }
     LaunchedEffect(prefs.activeKey, onAppPage) {
         if (onAppPage && app.api.isLoggedIn && nav.torvia.value == null) nav.refreshTorvia()
+    }
+
+    // The person's libraries, whatever page opens first (a notification opens a title before Home has loaded);
+    // asked again until the server answers
+    LaunchedEffect(prefs.activeKey, onAppPage, nav.librariesKnown.value) {
+        if (!onAppPage || nav.librariesKnown.value) return@LaunchedEffect
+        // (Home asks for them itself: only step in when it hasn't got them)
+        if (nav.current == Screen.Home) kotlinx.coroutines.delay(1500)
+        var wait = 1500L
+        while (app.api.isLoggedIn) {
+            val got = try { app.api.libraries() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+            if (got != null) { nav.showLibraries(got); break }
+            kotlinx.coroutines.delay(wait)
+            wait = (wait * 2).coerceAtMost(15_000)
+        }
+    }
+    LaunchedEffect(prefs.activeKey, onAppPage) {
+        if (onAppPage && app.api.isLoggedIn) org.phoenicx.nova.season.Season.share()
+    }
+
+    // TV: "Home" on the phone
+    val goHome = org.phoenicx.nova.remote.TvRemote.home.intValue
+    val homeSeen = remember { intArrayOf(goHome) }
+    LaunchedEffect(goHome) {
+        if (goHome == homeSeen[0]) return@LaunchedEffect
+        homeSeen[0] = goHome
+        if (nav.current != Screen.Login && nav.current != Screen.Profiles) nav.tab(Screen.Home)
     }
 
     // Ctrl+F (or the Search key): go to the Search page
@@ -350,6 +382,8 @@ fun NovaRoot() {
             })
             is Screen.Detail -> DetailScreen(nav, screen.itemId)
             Screen.Downloads -> org.phoenicx.nova.ui.screens.DownloadsScreen(nav)
+            Screen.Seasons -> org.phoenicx.nova.ui.screens.SeasonsScreen(nav)
+            Screen.Remote -> {} // (that page is the phone's)
             Screen.Dashboard -> org.phoenicx.nova.ui.screens.DashboardScreen(nav)
             is Screen.Person -> PersonScreen(nav, screen.id, screen.name)
             Screen.Torvia -> org.phoenicx.nova.ui.screens.TorviaScreen(nav)
@@ -366,6 +400,8 @@ fun NovaRoot() {
         org.phoenicx.nova.ui.components.BackPill({ nav.back() }, Modifier.align(Alignment.TopStart).padding(14.dp))
     }
     if (app.isTv || app.isDesktop) GlassLayer(glass)
+    org.phoenicx.nova.season.SeasonTrialNotice(nav, Modifier.align(Alignment.BottomCenter)
+        .padding(start = 16.dp, end = 16.dp, bottom = if (showBottom) 128.dp else 28.dp))
     }
     }
     }

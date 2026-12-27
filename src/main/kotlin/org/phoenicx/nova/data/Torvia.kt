@@ -1,5 +1,6 @@
 package org.phoenicx.nova.data
 
+import org.phoenicx.nova.i18n.tr
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -108,7 +109,7 @@ data class ReleaseFilter(
         /** 1080p when there is any, otherwise every quality (and a note saying so) */
         fun start(all: List<TorviaRelease>): Pair<ReleaseFilter, String?> =
             if (all.any { it.quality == "1080p" }) ReleaseFilter(quality = "1080p") to null
-            else ReleaseFilter() to "No 1080p releases, so all qualities are shown."
+            else ReleaseFilter() to tr("No 1080p releases, so all qualities are shown.")
 
         /** Languages with how many releases have each, most common first */
         fun languages(all: List<TorviaRelease>): List<Pair<String, Int>> =
@@ -160,8 +161,8 @@ data class TorviaResult(
         fun failed(e: Throwable) = TorviaResult(
             false,
             if (e is java.io.InterruptedIOException || e is java.io.IOException)
-                "No answer from the server. It may still have been added: check My adds before pressing Add again."
-            else e.message ?: "Couldn't add it.",
+                tr("No answer from the server. It may still have been added: check My adds before pressing Add again.")
+            else e.message ?: tr("Couldn't add it."),
         )
     }
 }
@@ -184,10 +185,10 @@ class TorviaApi(private val api: JellyfinApi) {
         val msg = runCatching { JSONObject(body).let { it.strOrNull("error") ?: it.strOrNull("message") } }.getOrNull()
         throw TorviaException(
             msg ?: when (code) {
-                403 -> "You're not allowed to use Search & Add on this server."
-                404 -> "Not found."
-                502, 503, 504 -> "The server couldn't reach TorBox right now. Please try again."
-                else -> "Something went wrong (error $code)."
+                403 -> tr("You're not allowed to use Search & Add on this server.")
+                404 -> tr("Not found.")
+                502, 503, 504 -> tr("The server couldn't reach TorBox right now. Please try again.")
+                else -> tr("Something went wrong (error {0}).", code)
             }
         )
     }
@@ -277,14 +278,14 @@ class TorviaApi(private val api: JellyfinApi) {
         if (code in 200..299) {
             return TorviaResult(
                 ok = o?.optBoolean("ok", true) ?: true,
-                message = o?.strOrNull("message") ?: "Added.",
+                message = o?.strOrNull("message") ?: tr("Added."),
                 remainingToday = o?.intOrNull("remainingToday"),
                 downloading = o?.optBoolean("downloading") ?: false,
                 alreadyAdded = o?.optBoolean("alreadyInTorBox") ?: false,
                 recordId = o?.strOrNull("recordId"),
             )
         }
-        if (code == 400 && o != null) return TorviaResult(false, o.strOrNull("message") ?: o.strOrNull("error") ?: "Couldn't add it.")
+        if (code == 400 && o != null) return TorviaResult(false, o.strOrNull("message") ?: o.strOrNull("error") ?: tr("Couldn't add it."))
         fail(code, text)
     }
 
@@ -302,14 +303,14 @@ class TorviaApi(private val api: JellyfinApi) {
         if (code in 200..299 && o != null) {
             return TorviaResult(
                 ok = o.optBoolean("ok", true),
-                message = o.strOrNull("message") ?: "Added.",
+                message = o.strOrNull("message") ?: tr("Added."),
                 remainingToday = o.intOrNull("remainingToday"),
                 downloading = o.optBoolean("downloading"),
                 alreadyAdded = o.optBoolean("alreadyInTorBox"),
                 recordId = o.strOrNull("recordId"),
             )
         }
-        if (code == 400 && o != null) return TorviaResult(false, o.strOrNull("message") ?: o.strOrNull("error") ?: "Couldn't add it.")
+        if (code == 400 && o != null) return TorviaResult(false, o.strOrNull("message") ?: o.strOrNull("error") ?: tr("Couldn't add it."))
         fail(code, text)
     }
 
@@ -347,7 +348,7 @@ class TorviaApi(private val api: JellyfinApi) {
     suspend fun remove(id: String): TorviaResult {
         val (code, text) = api.raw("DELETE", "/TorviaSearch/Adds/${enc(id)}")
         val o = runCatching { JSONObject(text) }.getOrNull()
-        if (code in 200..299) return TorviaResult(true, o?.strOrNull("message") ?: "Removed.")
+        if (code in 200..299) return TorviaResult(true, o?.strOrNull("message") ?: tr("Removed."))
         fail(code, text)
     }
 }

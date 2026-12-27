@@ -22,3 +22,9 @@ object Push {
         if (changed) news.intValue++
     }
 }
+
+/** Kept for the title page: what a notification was about (Windows gets no pushes, so there is never one) */
+object NewTitles {
+    class Hint(val name: String, val year: Int?, val series: Boolean, val forUser: String? = null)
+    val hints = java.util.concurrent.ConcurrentHashMap<String, Hint>()
+}

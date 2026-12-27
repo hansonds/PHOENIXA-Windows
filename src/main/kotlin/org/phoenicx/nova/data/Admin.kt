@@ -1,5 +1,7 @@
 package org.phoenicx.nova.data
 
+import org.phoenicx.nova.i18n.tr
+
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -60,9 +62,9 @@ class AdminApi(private val api: JellyfinApi) {
         val msg = runCatching { JSONObject(body).let { it.optString("message").ifBlank { it.optString("error") } } }.getOrNull()
         throw AdminException(
             msg?.takeIf { it.isNotBlank() } ?: when (code) {
-                401, 403 -> "Only server admins can do this."
-                404 -> "The server doesn't have this."
-                else -> "The server answered with error $code."
+                401, 403 -> tr("Only server admins can do this.")
+                404 -> tr("The server doesn't have this.")
+                else -> tr("The server answered with error {0}.", code)
             }
         )
     }
@@ -104,7 +106,7 @@ class AdminApi(private val api: JellyfinApi) {
             }
             NowPlaying(
                 sessionId = s.s("Id"),
-                userName = s.s("UserName").ifBlank { "Someone" },
+                userName = s.s("UserName").ifBlank { tr("Someone") },
                 deviceName = s.s("DeviceName"),
                 client = s.s("Client"),
                 version = s.s("ApplicationVersion"),
@@ -114,9 +116,9 @@ class AdminApi(private val api: JellyfinApi) {
                 durationMs = item.optLong("RunTimeTicks") / 10_000,
                 paused = ps.optBoolean("IsPaused"),
                 method = when (ps.s("PlayMethod")) {
-                    "DirectPlay" -> "Direct play"
-                    "DirectStream" -> "Direct stream"
-                    "Transcode" -> "Transcoding"
+                    "DirectPlay" -> tr("Direct play")
+                    "DirectStream" -> tr("Direct stream")
+                    "Transcode" -> tr("Transcoding")
                     else -> ""
                 },
             )
@@ -157,9 +159,9 @@ class AdminApi(private val api: JellyfinApi) {
         val (c, body) = api.raw("POST", q, null, once = true)
         when {
             c in 200..299 && body.trim() != "false" -> return
-            c in 200..299 || c == 404 || c == 400 -> throw AdminException("That code wasn't found or has expired. Check the code on the other device and try again.")
-            c == 401 -> throw AdminException("Quick Connect is turned off on the server (Dashboard → General → Quick Connect).")
-            c == 403 -> throw AdminException("You can't sign in as that user.")
+            c in 200..299 || c == 404 || c == 400 -> throw AdminException(tr("That code wasn't found or has expired. Check the code on the other device and try again."))
+            c == 401 -> throw AdminException(tr("Quick Connect is turned off on the server (Dashboard → General → Quick Connect)."))
+            c == 403 -> throw AdminException(tr("You can't sign in as that user."))
             else -> fail(c, body)
         }
     }
@@ -228,10 +230,10 @@ class AdminApi(private val api: JellyfinApi) {
         if (userIds.isNotEmpty()) body.put("userIds", JSONArray(userIds))
         val (code, text) = api.raw("POST", "/TorviaPush/Admin/Send", body, once = true)
         val o = runCatching { JSONObject(text) }.getOrNull()
-        if (code !in 200..299) throw AdminException(o?.optString("message")?.takeIf { it.isNotBlank() } ?: "Couldn't send it (error $code).")
+        if (code !in 200..299) throw AdminException(o?.optString("message")?.takeIf { it.isNotBlank() } ?: tr("Couldn't send it (error {0}).", code))
         return if (o?.optBoolean("pushed") == true)
-            "Sent to ${o.optInt("ok")} phone(s)" + (o.optInt("failed").takeIf { it > 0 }?.let { ", $it failed" } ?: "") + ". TVs show it when PHOENIXA is open."
-        else "Saved. TVs show it when PHOENIXA is open (phone notifications aren't set up in Torvia)."
+            tr("Sent to {0} phone(s)", o.optInt("ok")) + (o.optInt("failed").takeIf { it > 0 }?.let { tr(", {0} failed", it) } ?: "") + tr(". TVs show it when PHOENIXA is open.")
+        else tr("Saved. TVs show it when PHOENIXA is open (phone notifications aren't set up in Torvia).")
     }
 
     companion object {
@@ -250,19 +252,19 @@ class AdminApi(private val api: JellyfinApi) {
             val t = parseUtc(iso) ?: return ""
             val s = (System.currentTimeMillis() - t) / 1000
             return when {
-                s < 60 -> "just now"
-                s < 3600 -> "${s / 60} min ago"
-                s < 86_400 -> "${s / 3600} h ago"
-                s < 86_400 * 30 -> "${s / 86_400} days ago".replace("1 days", "1 day")
-                else -> java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault()).format(java.util.Date(t))
+                s < 60 -> tr("just now")
+                s < 3600 -> tr("{0} min ago", s / 60)
+                s < 86_400 -> tr("{0} h ago", s / 3600)
+                s < 86_400 * 30 -> (s / 86_400).let { if (it == 1L) tr("1 day ago") else tr("{0} days ago", it) }
+                else -> java.text.SimpleDateFormat("d MMM yyyy", org.phoenicx.nova.i18n.I18n.locale).format(java.util.Date(t))
             }
         }
 
         /** The exact time in this phone's time zone: "Today, 10:42 AM", "Yesterday, 9:05 PM", "8 Dec, 7:30 PM" */
         fun exact(iso: String): String {
             val t = parseUtc(iso) ?: return ""
-            val loc = java.util.Locale.getDefault()
-            val time = java.text.SimpleDateFormat("h:mm a", loc).format(java.util.Date(t))
+            val loc = org.phoenicx.nova.i18n.I18n.locale
+            val time = org.phoenicx.nova.i18n.I18n.clock().format(java.util.Date(t))
             fun dayStart(ms: Long) = java.util.Calendar.getInstance().apply {
                 timeInMillis = ms; set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
                 set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
@@ -272,8 +274,8 @@ class AdminApi(private val api: JellyfinApi) {
             val thisYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
             val year = java.util.Calendar.getInstance().apply { timeInMillis = t }.get(java.util.Calendar.YEAR)
             return when {
-                day == today -> "Today, $time"
-                today - day in 1L..(26 * 3_600_000L) -> "Yesterday, $time"
+                day == today -> tr("Today, {0}", time)
+                today - day in 1L..(26 * 3_600_000L) -> tr("Yesterday, {0}", time)
                 year == thisYear -> java.text.SimpleDateFormat("d MMM", loc).format(java.util.Date(t)) + ", $time"
                 else -> java.text.SimpleDateFormat("d MMM yyyy", loc).format(java.util.Date(t)) + ", $time"
             }

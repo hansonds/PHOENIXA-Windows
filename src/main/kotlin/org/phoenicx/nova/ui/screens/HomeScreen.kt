@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.screens
 
+import org.phoenicx.nova.i18n.tr
 import androidx.compose.material.icons.outlined.DownloadForOffline
 import org.phoenicx.nova.platform.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -101,11 +102,20 @@ import org.phoenicx.nova.ui.theme.NovaType
 
 data class HomeRow(
     val key: String,
-    val title: String,
+    /** "Recently Added": of which library */
+    val library: String,
     val items: List<Item>,
     val landscape: Boolean,
     val playOnClick: Boolean,
 ) {
+    /** Made when it's shown, so it follows the language of the app */
+    val title: String get() = when (key) {
+        "resume" -> tr("Continue Watching")
+        "next" -> tr("Next Up")
+        "fav" -> tr("My Favorites")
+        else -> tr("Recently Added · {0}", library)
+    }
+
     /** "Recently Added": the server sends a new episode or season as just that, so it's shown as its series */
     val latest get() = key.startsWith("latest-")
 }
@@ -158,7 +168,7 @@ class HomeState {
                         val key = "latest-${lib.id}"
                         // (No answer for one library: keep the row it had)
                         val items = d.await() ?: rows.firstOrNull { it.key == key }?.items ?: return@mapNotNull null
-                        HomeRow(key, "Recently Added · ${lib.name}", items, landscape = false, playOnClick = false)
+                        HomeRow(key, lib.name, items, landscape = false, playOnClick = false)
                     }.filter { it.items.isNotEmpty() }
                 show(rows.filter { it.key == "resume" || it.key == "next" } + fresh + rows.filter { it.key == "fav" })
             }
@@ -188,12 +198,12 @@ class HomeState {
                 val favD = async { runCatching { api.favorites() }.getOrDefault(emptyList()) }
 
                 val list = mutableListOf<HomeRow>()
-                list += HomeRow("resume", "Continue Watching", resumeD.await(), landscape = true, playOnClick = true)
-                list += HomeRow("next", "Next Up", nextD.await(), landscape = true, playOnClick = true)
+                list += HomeRow("resume", "", resumeD.await(), landscape = true, playOnClick = true)
+                list += HomeRow("next", "", nextD.await(), landscape = true, playOnClick = true)
                 latestD.forEach { (lib, d) ->
-                    list += HomeRow("latest-${lib.id}", "Recently Added · ${lib.name}", d.await(), landscape = false, playOnClick = false)
+                    list += HomeRow("latest-${lib.id}", lib.name, d.await(), landscape = false, playOnClick = false)
                 }
-                list += HomeRow("fav", "My Favorites", favD.await(), landscape = false, playOnClick = false)
+                list += HomeRow("fav", "", favD.await(), landscape = false, playOnClick = false)
                 featured = featD.await()
                 show(list.filter { it.items.isNotEmpty() })
                 if (heroIndex >= featured.size) heroIndex = 0
@@ -201,14 +211,14 @@ class HomeState {
                 val r = resumeD.await()
                 val n = nextD.await()
                 val updated = rows.toMutableList()
-                fun upsert(key: String, title: String, items: List<Item>, pos: Int) {
+                fun upsert(key: String, items: List<Item>, pos: Int) {
                     val i = updated.indexOfFirst { it.key == key }
                     if (items.isEmpty()) { if (i >= 0) updated.removeAt(i); return }
-                    val row = HomeRow(key, title, items, landscape = true, playOnClick = true)
+                    val row = HomeRow(key, "", items, landscape = true, playOnClick = true)
                     if (i >= 0) updated[i] = row else updated.add(pos.coerceAtMost(updated.size), row)
                 }
-                upsert("resume", "Continue Watching", r, 0)
-                upsert("next", "Next Up", n, if (updated.firstOrNull()?.key == "resume") 1 else 0)
+                upsert("resume", r, 0)
+                upsert("next", n, if (updated.firstOrNull()?.key == "resume") 1 else 0)
                 // The other rows: fresh watched ticks and progress, and the current favourites
                 runCatching {
                     val others = updated.filter { it.key != "resume" && it.key != "next" && it.key != "fav" }
@@ -224,20 +234,23 @@ class HomeState {
                     when {
                         favs.isEmpty() -> if (i >= 0) updated.removeAt(i)
                         i >= 0 -> updated[i] = updated[i].copy(items = favs)
-                        else -> updated.add(HomeRow("fav", "My Favorites", favs, landscape = false, playOnClick = false))
+                        else -> updated.add(HomeRow("fav", "", favs, landscape = false, playOnClick = false))
                     }
                 }
                 show(updated)
             }
             loaded = true
             lastRefresh = System.currentTimeMillis()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e // (left Home while it was loading: not an error, it loads again on coming back)
         } catch (e: Exception) {
-            if (!loaded) error = e.message ?: "Couldn't reach your server"
+            if (!loaded) error = e.message ?: tr("Couldn't reach your server")
         }
         Unit
     }
 
-    var libsCache: List<org.phoenicx.nova.data.Library> = emptyList()
+    /** null: not answered yet */
+    var libsCache: List<org.phoenicx.nova.data.Library>? = null
 }
 
 
@@ -252,7 +265,7 @@ fun HomeScreen(nav: Navigator, state: HomeState) {
     LaunchedEffect(Unit) {
         if (!state.loaded) {
             state.load(full = true)
-            nav.libraries.value = state.libsCache
+            state.libsCache?.let { nav.showLibraries(it) }
         }
         // Search & Add: only when the server has the Torvia plugin and this user may use it
         nav.refreshTorvia()
@@ -271,7 +284,7 @@ fun HomeScreen(nav: Navigator, state: HomeState) {
     LaunchedEffect(news, state.loaded) {
         if (state.loaded && news != state.newsSeen) {
             state.loadNew()
-            nav.libraries.value = state.libsCache
+            state.libsCache?.let { nav.showLibraries(it) }
         }
     }
     // The server has just got a newer position: show it in Continue watching
@@ -283,12 +296,12 @@ fun HomeScreen(nav: Navigator, state: HomeState) {
         Column(Modifier.fillMaxSize()) {
             TopNav(nav, Screen.Home)
             if (state.error != null) {
-                CenterMessage("Can't reach the server", state.error) {
-                    NovaButton("Try again", primary = true, onClick = { scope.launch { state.load(true); nav.libraries.value = state.libsCache } })
+                CenterMessage(tr("Can't reach the server"), state.error) {
+                    NovaButton(tr("Try again"), primary = true, onClick = { scope.launch { state.load(true); state.libsCache?.let { nav.showLibraries(it) } } })
                     // No internet (travelling)? Your downloads still play
                     if (!NovaApp.instance.isTv && org.phoenicx.nova.download.Downloads.mine().any { it.done && !org.phoenicx.nova.download.Downloads.removedByAndroid(it) }) {
                         androidx.compose.foundation.layout.Spacer(Modifier.size(12.dp))
-                        NovaButton("Watch downloads", Icons.Outlined.DownloadForOffline) { nav.push(Screen.Downloads) }
+                        NovaButton(tr("Watch downloads"), Icons.Outlined.DownloadForOffline) { nav.push(Screen.Downloads) }
                     }
                 }
             } else org.phoenicx.nova.ui.components.SkeletonHome()
@@ -330,7 +343,7 @@ fun HomeScreen(nav: Navigator, state: HomeState) {
 
     var navHeightPx by remember { mutableIntStateOf(0) }
     // Phones and tablets: pull down to reload everything
-    org.phoenicx.nova.ui.components.TouchRefresh({ state.load(full = true); nav.libraries.value = state.libsCache; nav.refreshTorvia() }, Modifier.fillMaxSize()) {
+    org.phoenicx.nova.ui.components.TouchRefresh({ state.load(full = true); state.libsCache?.let { nav.showLibraries(it) }; nav.refreshTorvia() }, Modifier.fillMaxSize()) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val heroH: Dp = if (Lay.phone) (maxHeight * 0.56f - 90.dp).coerceAtLeast(340.dp)
         else (maxHeight - 90.dp - 128.dp).coerceAtLeast(300.dp)
@@ -349,6 +362,38 @@ fun HomeScreen(nav: Navigator, state: HomeState) {
                 // The slightly enlarged picture must not peek out above the top bar once scrolled away
                 .clipToBounds() else Modifier,
         )
+
+        // Festival days: decoration between the picture and the words
+        val fest = org.phoenicx.nova.season.Season.showing()
+        val tv = !Lay.phone
+        LaunchedEffect(heroItem) { heroItem?.let { org.phoenicx.nova.season.Season.picture = api.backdrop(it) } }
+        if (fest != null && heroItem != null) {
+            val navH = with(androidx.compose.ui.platform.LocalDensity.current) { navHeightPx.toDp() }
+            // The words have no panel now (it would hide the boat); a soft shade under the decoration keeps them readable
+            if (!tv) Box(
+                Modifier.padding(top = navH).fillMaxWidth().height(heroH)
+                    .graphicsLayer {
+                        translationY = if (state.listState.firstVisibleItemIndex == 0) -state.listState.firstVisibleItemScrollOffset.toFloat() else -size.height
+                    }
+                    .background(Brush.verticalGradient(0.28f to Color.Transparent, 0.55f to Color.Black.copy(alpha = 0.5f), 1f to Color.Black.copy(alpha = 0.66f)))
+            ) else {
+                val shade by androidx.compose.animation.core.animateFloatAsState(if (heroArea) 1f else 0f, tween(300), label = "shade")
+                Box(
+                    Modifier.fillMaxWidth().height(navH + heroH).graphicsLayer { alpha = shade }.background(
+                        Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.66f), 0.46f to Color.Black.copy(alpha = 0.58f), 0.66f to Color.Black.copy(alpha = 0.36f), 0.9f to Color.Transparent)
+                    )
+                )
+            }
+            val atTop by remember { androidx.compose.runtime.derivedStateOf { state.listState.firstVisibleItemIndex == 0 } }
+            org.phoenicx.nova.season.SeasonLayer(
+                fest, on = if (NovaApp.instance.isTv) heroArea else atTop,
+                modifier = Modifier.padding(top = if (tv) 0.dp else navH).fillMaxWidth().height(if (tv) navH + heroH else heroH)
+                    .graphicsLayer {
+                        if (!NovaApp.instance.isTv) translationY =
+                            if (state.listState.firstVisibleItemIndex == 0) -state.listState.firstVisibleItemScrollOffset.toFloat() else -size.height
+                    },
+            )
+        }
 
         Column(Modifier.fillMaxSize()) {
             // Top bar stays put, always reachable with UP
@@ -438,10 +483,10 @@ fun HomeScreen(nav: Navigator, state: HomeState) {
                                     ) {
                                         val resume = heroItem.playbackPositionTicks > 0 && !heroItem.played
                                         NovaButton(
-                                            if (resume) "Resume" else "Play", Icons.Filled.PlayArrow, primary = true,
+                                            if (resume) tr("Resume") else tr("Play"), Icons.Filled.PlayArrow, primary = true,
                                             focusRequester = heroRequester, onFocused = { focusedBtn = 0 },
                                         ) { Launcher.play(context, scope, heroItem) }
-                                        NovaButton("More Info", Icons.Outlined.Info, onFocused = { focusedBtn = 1 }) {
+                                        NovaButton(tr("More Info"), Icons.Outlined.Info, onFocused = { focusedBtn = 1 }) {
                                             nav.push(Screen.Detail(heroItem.id))
                                         }
                                         var fav by remember(heroItem.id) { mutableStateOf(heroItem.isFavorite) }
@@ -473,6 +518,10 @@ fun HomeScreen(nav: Navigator, state: HomeState) {
                                     Spacer(Modifier.height(8.dp))
                                 }
                             }
+                            if (fest != null) org.phoenicx.nova.season.SeasonGreeting(
+                                fest, Modifier.align(if (Lay.phone) Alignment.TopStart else Alignment.TopEnd)
+                                    .padding(top = if (Lay.phone) 44.dp else if (NovaApp.instance.isTv) 10.dp else 66.dp, start = Lay.side, end = Lay.side),
+                            )
                             // Phones: Watch together (SyncPlay), small, top right of the banner (TV has it in the top bar)
                             // (Windows, wide window: it's in the top bar, as on TV)
                             if (!NovaApp.instance.isTv && (Lay.phone || !NovaApp.instance.isDesktop)) org.phoenicx.nova.syncplay.SyncPlayButton(
@@ -578,10 +627,12 @@ private fun HeroInfo(item: Item) {
         label = "hero",
     ) { it ->
         // The text sits on a dark glass panel (phones, tablets and TVs), so it stays readable on bright pictures
-        val glass = true
+        // (Festival days: no panel, so the decoration passing behind the words is seen)
+        val glass = org.phoenicx.nova.season.Season.showing() == null
+        val soft = if (glass) null else androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.9f), androidx.compose.ui.geometry.Offset(0f, 1f), 8f)
         Column(Modifier.widthIn(max = 620.dp)) {
             Text(
-                if (it.isSeries) "✦  FEATURED SERIES" else "✦  FEATURED FILM",
+                if (it.isSeries) tr("✦  FEATURED SERIES") else tr("✦  FEATURED FILM"),
                 style = NovaType.Caption, color = Nova.Cyan,
                 modifier = if (glass) Modifier.clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.45f))
                     .padding(horizontal = 10.dp, vertical = 4.dp) else Modifier,
@@ -600,11 +651,11 @@ private fun HeroInfo(item: Item) {
                 Spacer(Modifier.height(if (glass) 6.dp else 10.dp))
                 Text(
                     it.genres.take(3).joinToString(" • "),
-                    style = NovaType.Label, color = Nova.Text,
+                    style = NovaType.Label.copy(shadow = soft), color = Nova.Text,
                 )
                 Spacer(Modifier.height(if (glass) 4.dp else 8.dp))
                 Text(
-                    it.overview, style = NovaType.Body, color = if (glass) Color.White.copy(alpha = 0.88f) else Nova.TextDim,
+                    it.overview, style = NovaType.Body.copy(shadow = soft), color = Color.White.copy(alpha = if (glass) 0.88f else 0.94f),
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }

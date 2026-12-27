@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.components
 
+import org.phoenicx.nova.i18n.tr
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -99,9 +100,20 @@ fun NovaButton(
             if (icon != null) Icon(icon, null, tint = fg, modifier = Modifier.size(22.dp))
             if (icon != null && text.isNotEmpty()) Spacer(Modifier.width(if (compact) 8.dp else 10.dp))
             // Never break a button's name over several lines
-            if (text.isNotEmpty()) Text(text, style = NovaType.Button, color = fg, maxLines = 1, softWrap = false)
+            if (text.isNotEmpty()) FitText(text, NovaType.Button, fg)
         }
     }
+}
+
+/** One line that gets a little smaller when there isn't room (names are longer in some languages) */
+@Composable
+fun FitText(text: String, style: androidx.compose.ui.text.TextStyle, color: Color, modifier: Modifier = Modifier) {
+    var scale by androidx.compose.runtime.remember(text) { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    Text(
+        text, style = if (scale == 1f) style else style.copy(fontSize = style.fontSize * scale), color = color, maxLines = 1, softWrap = false,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = modifier,
+        onTextLayout = { if (scale > 0.72f && (it.hasVisualOverflow || it.isLineEllipsized(0))) scale -= 0.07f },
+    )
 }
 
 @Composable
@@ -140,7 +152,7 @@ fun MetaRow(item: Item, modifier: Modifier = Modifier, showEpisode: Boolean = tr
         if (showEpisode) item.episodeLabel?.let { Text(it, modifier = Modifier.align(Alignment.CenterVertically), style = NovaType.Label, color = Nova.Cyan) }
         when {
             item.isSeries && item.childCount != null ->
-                Text("${item.childCount} Season${if (item.childCount == 1) "" else "s"}", modifier = Modifier.align(Alignment.CenterVertically), style = NovaType.Label, color = Nova.TextDim)
+                Text(if (item.childCount == 1) tr("1 season") else tr("{0} seasons", item.childCount), modifier = Modifier.align(Alignment.CenterVertically), style = NovaType.Label, color = Nova.TextDim)
             item.runtimeMinutes > 0 -> Text(formatRuntime(item.runtimeMinutes), modifier = Modifier.align(Alignment.CenterVertically), style = NovaType.Label, color = Nova.TextDim)
         }
         item.officialRating?.let { GlassChip(it, Modifier.align(Alignment.CenterVertically)) }
@@ -475,10 +487,10 @@ fun CenterMessage(title: String, subtitle: String? = null, action: (@Composable 
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(title, style = NovaType.Title, color = Nova.Text)
+        Text(title, style = NovaType.Title, color = Nova.Text, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
         if (subtitle != null) {
             Spacer(Modifier.height(8.dp))
-            Text(subtitle, style = NovaType.Body, color = Nova.TextDim, textAlign = TextAlign.Center)
+            Text(subtitle, style = NovaType.Body, color = Nova.TextDim, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
         }
         if (action != null) {
             Spacer(Modifier.height(24.dp))

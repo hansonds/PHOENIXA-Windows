@@ -1,5 +1,6 @@
 package org.phoenicx.nova.data
 
+import org.phoenicx.nova.i18n.tr
 import org.phoenicx.nova.platform.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -139,11 +140,11 @@ class JellyfinApi(private val prefs: Prefs) {
             val text = resp.body?.string() ?: ""
             if (!resp.isSuccessful) {
                 val msg = when (resp.code) {
-                    401 -> if (tokenOverride.isNullOrEmpty()) "Wrong username or password"
-                        else "This sign-in is no longer valid. Sign out and sign in again."
-                    404 -> "Not found"
-                    502, 503, 504 -> "The server is temporarily unavailable (${resp.code}). Please try again later."
-                    else -> "Server error ${resp.code}"
+                    401 -> if (tokenOverride.isNullOrEmpty()) tr("Wrong username or password")
+                        else tr("This sign-in is no longer valid. Sign out and sign in again.")
+                    404 -> tr("Not found")
+                    502, 503, 504 -> tr("The server is temporarily unavailable ({0}). Please try again later.", resp.code)
+                    else -> tr("Server error {0}", resp.code)
                 }
                 throw ApiException(msg, resp.code)
             }
@@ -386,6 +387,19 @@ class JellyfinApi(private val prefs: Prefs) {
     private val fields = "Overview,Genres,PrimaryImageAspectRatio,ChildCount,MediaStreams"
     private val imgParams = "&EnableImageTypes=Primary,Backdrop,Logo,Thumb&ImageTypeLimit=1"
 
+    // A small note in the person's own account: the region their phone found
+    private val noteAt get() = "/DisplayPreferences/phoenixa?userId=$userId&client=PHOENIXA"
+
+    suspend fun sharedRegion(): String? = getObj(noteAt).optJSONObject("CustomPrefs")?.optStringOrNull("region")
+
+    suspend fun setSharedRegion(region: String) {
+        val o = getObj(noteAt)
+        val c = o.optJSONObject("CustomPrefs") ?: JSONObject().also { o.put("CustomPrefs", it) }
+        if (c.optString("region") == region) return
+        c.put("region", region)
+        call("POST", noteAt, o)
+    }
+
     suspend fun libraries(): List<Library> {
         val o = getObj("/UserViews?userId=$userId")
         val arr = o.optJSONArray("Items") ?: return emptyList()
@@ -439,6 +453,14 @@ class JellyfinApi(private val prefs: Prefs) {
     suspend fun item(id: String): Item = Item.parse(
         getObj("/Items/$id?userId=$userId")
     )
+
+    /** A movie or show by its name (and year, when known) */
+    suspend fun findTitle(name: String, year: Int?, series: Boolean): Item? {
+        val hits = getItems("/Items?userId=$userId&Recursive=true&IncludeItemTypes=${if (series) "Series" else "Movie"}" +
+            "&SearchTerm=${java.net.URLEncoder.encode(name, "UTF-8")}&Limit=30&Fields=$fields$imgParams")
+            .filter { it.name.equals(name, ignoreCase = true) }
+        return if (year == null) hits.firstOrNull() else hits.firstOrNull { it.year == year } ?: hits.singleOrNull()
+    }
 
     /** Trailers, behind the scenes, deleted scenes… stored with the movie or show (not theme songs) */
     suspend fun extras(id: String): List<Item> {
@@ -518,6 +540,11 @@ class JellyfinApi(private val prefs: Prefs) {
 
     // ---------- Playback ----------
 
+    /** Whether the server lets this user have videos converted (when it can't be told: yes, so it's tried) */
+    suspend fun mayConvert(): Boolean = runCatching {
+        getObj("/Users/Me").optJSONObject("Policy")?.optBoolean("EnableVideoPlaybackTranscoding", true) ?: true
+    }.getOrDefault(true)
+
     suspend fun playbackInfo(itemId: String, startTicks: Long, profile: JSONObject, allowDirect: Boolean, forceDirect: Boolean = false, sel: PlaySelection? = null): PlaybackSource {
         val maxBitrate = if (prefs.maxBitrateMbps > 0) prefs.maxBitrateMbps * 1_000_000 else 200_000_000
         val body = JSONObject()
@@ -536,13 +563,13 @@ class JellyfinApi(private val prefs: Prefs) {
             }
         val o = JSONObject(call("POST", "/Items/$itemId/PlaybackInfo?UserId=$userId", body))
         val playSessionId = o.optStringOrNull("PlaySessionId")
-        val sources = o.optJSONArray("MediaSources") ?: throw ApiException("No playable media")
+        val sources = o.optJSONArray("MediaSources") ?: throw ApiException(tr("No playable media"))
         val ms = (0 until sources.length()).mapNotNull { sources.optJSONObject(it) }
             .let { all ->
                 all.firstOrNull { it.optString("Id") == sel?.mediaSourceId }
                     ?: all.firstOrNull()
             }
-            ?: throw ApiException("No playable media")
+            ?: throw ApiException(tr("No playable media"))
         val msId = ms.optString("Id")
         val container = ms.optString("Container")
 

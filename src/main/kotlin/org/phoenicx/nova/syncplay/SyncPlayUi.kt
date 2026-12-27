@@ -1,5 +1,6 @@
 package org.phoenicx.nova.syncplay
 
+import org.phoenicx.nova.i18n.tr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -109,10 +110,10 @@ fun SyncPlayButton(
                     .padding(horizontal = if (showLabel) 18.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Outlined.Groups, "Watch together", tint = fg, modifier = Modifier.size(22.dp))
+                Icon(Icons.Outlined.Groups, tr("Watch together"), tint = fg, modifier = Modifier.size(22.dp))
                 if (showLabel) {
                     Spacer(Modifier.width(8.dp))
-                    Text("Watch together", style = NovaType.Button, color = fg, maxLines = 1)
+                    Text(tr("Watch together"), style = NovaType.Button, color = fg, maxLines = 1)
                 }
                 if (inGrp) {
                     Spacer(Modifier.width(6.dp))
@@ -158,7 +159,7 @@ fun SyncPlayButton(
                 modifier = Modifier.size(if (compact) 19.dp else 22.dp))
             Spacer(Modifier.width(if (compact) 8.dp else 10.dp))
             Text(
-                if (inGroup) "Watching together" else "Watch together",
+                if (inGroup) tr("Watching together") else tr("Watch together"),
                 style = if (compact) NovaType.Label.copy(fontSize = 13.sp) else NovaType.Button, color = fg, maxLines = 1,
             )
             if (inGroup) {
@@ -190,20 +191,20 @@ fun SyncPlaySheet() {
     when {
         page == "busy" -> OptionSheet(
             title = "SyncPlay",
-            options = listOf(SheetOption("Connecting…", "One moment", false)),
+            options = listOf(SheetOption(tr("Connecting…"), tr("One moment"), false)),
             onSelect = { }, onDismiss = close,
         )
 
         g != null -> {
             val opts = buildList {
                 if (SyncPlay.currentItemId != null && !SyncPlay.playerOpen) {
-                    add(SheetOption("Back to the group's video", "Carry on watching with everyone", false) to "rejoin")
+                    add(SheetOption(tr("Back to the group's video"), tr("Carry on watching with everyone"), false) to "rejoin")
                 }
                 if (item != null && item.id.replace("-", "").lowercase() != SyncPlay.currentItemId) {
-                    add(SheetOption("Play ${item.name} for everyone", "Everyone in the group starts it together", false) to "play")
+                    add(SheetOption(tr("Play {0} for everyone", item.name), tr("Everyone in the group starts it together"), false) to "play")
                 }
-                add(SheetOption("Watching now (${g.members.size})", g.members.joinToString(", ").ifEmpty { "Just you" }, false) to "none")
-                add(SheetOption("Leave watch party", "The others keep watching", false) to "leave")
+                add(SheetOption(tr("Watching now ({0})", g.members.size), g.members.joinToString(", ").ifEmpty { tr("Just you") }, false) to "none")
+                add(SheetOption(tr("Leave watch party"), tr("The others keep watching"), false) to "leave")
             }
             OptionSheet(
                 title = g.name,
@@ -222,21 +223,21 @@ fun SyncPlaySheet() {
         page == "list" -> {
             val list = groups
             val opts = when {
-                list == null -> listOf(SheetOption("Looking for watch parties…", "", false))
-                list.isEmpty() -> listOf(SheetOption("No watch parties right now", "Start one, and others can join it", false))
+                list == null -> listOf(SheetOption(tr("Looking for watch parties…"), "", false))
+                list.isEmpty() -> listOf(SheetOption(tr("No watch parties right now"), tr("Start one, and others can join it"), false))
                 else -> list.map { l ->
                     SheetOption(
                         l.name,
                         listOfNotNull(
                             l.members.joinToString(", ").ifEmpty { null },
-                            when (l.state) { "Playing" -> "Playing"; "Paused" -> "Paused"; "Waiting" -> "Starting"; else -> null },
+                            when (l.state) { "Playing" -> tr("Playing"); "Paused" -> tr("Paused"); "Waiting" -> tr("Starting"); else -> null },
                         ).joinToString(" · "),
                         false,
                     )
                 }
             }
             OptionSheet(
-                title = "Join a watch party",
+                title = tr("Join a watch party"),
                 options = opts,
                 onSelect = { i ->
                     val l = list?.getOrNull(i)
@@ -256,14 +257,14 @@ fun SyncPlaySheet() {
 
         else -> {
             OptionSheet(
-                title = "Watch together",
+                title = tr("Watch together"),
                 options = listOf(
                     SheetOption(
-                        "Start a watch party",
-                        if (item != null) "Play ${item.name} for everyone who joins, in sync" else "Create a group others can join",
+                        tr("Start a watch party"),
+                        if (item != null) tr("Play {0} for everyone who joins, in sync", item.name) else tr("Create a group others can join"),
                         false,
                     ),
-                    SheetOption("Join a watch party", "See the groups on your server", false),
+                    SheetOption(tr("Join a watch party"), tr("See the groups on your server"), false),
                 ),
                 onSelect = { i ->
                     if (i == 0) {

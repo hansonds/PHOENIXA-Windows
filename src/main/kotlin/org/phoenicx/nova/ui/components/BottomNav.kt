@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.components
 
+import org.phoenicx.nova.i18n.tr
 import dev.chrisbanes.haze.hazeEffect
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
@@ -89,15 +90,15 @@ fun BottomNav(nav: Navigator, haze: dev.chrisbanes.haze.HazeState? = null, modif
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Tab("Home", Icons.Filled.Home, Icons.Outlined.Home, current == Screen.Home) { nav.tab(Screen.Home) }
+        Tab(tr("Home"), Icons.Filled.Home, Icons.Outlined.Home, current == Screen.Home) { nav.tab(Screen.Home) }
         // Every library (and Favorites) on one page
-        Tab("Library", Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary, inLibrary) {
+        Tab(tr("Library"), Icons.Filled.VideoLibrary, Icons.Outlined.VideoLibrary, inLibrary) {
             if (current != Screen.Libraries) nav.tab(Screen.Libraries)
         }
-        Tab("Search", Icons.Filled.Search, Icons.Outlined.Search, current == Screen.Search) { if (current != Screen.Search) nav.tab(Screen.Search) }
+        Tab(tr("Search"), Icons.Filled.Search, Icons.Outlined.Search, current == Screen.Search) { if (current != Screen.Search) nav.tab(Screen.Search) }
         // "Add", right after Search: only on servers with the Torvia plugin
         if (torvia != null) {
-            Tab("Add", Icons.Filled.AddCircle, Icons.Outlined.AddCircleOutline, inAdd) { if (current != Screen.Torvia) nav.tab(Screen.Torvia) }
+            Tab(tr("Add"), Icons.Filled.AddCircle, Icons.Outlined.AddCircleOutline, inAdd) { if (current != Screen.Torvia) nav.tab(Screen.Torvia) }
         }
         ProfileTab(current == Screen.Settings || current == Screen.Profiles) { if (current != Screen.Settings) nav.tab(Screen.Settings) }
     }
@@ -148,6 +149,6 @@ private fun androidx.compose.foundation.layout.RowScope.ProfileTab(selected: Boo
             }
         }
         Spacer(Modifier.height(3.dp))
-        Text("Profile", style = NovaType.Label.copy(fontSize = 11.sp), color = tint, maxLines = 1)
+        Text(tr("Profile"), style = NovaType.Label.copy(fontSize = 11.sp), color = tint, maxLines = 1)
     }
 }

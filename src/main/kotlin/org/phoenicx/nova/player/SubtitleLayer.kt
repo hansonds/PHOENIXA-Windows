@@ -1,5 +1,6 @@
 package org.phoenicx.nova.player
 
+import org.phoenicx.nova.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -132,8 +133,8 @@ fun SubtitleLayer(c: PlayerController, adjust: SubAdjust) {
     c.cues.filter { it.place != null }.forEach { Sign(it) }
     val two = c.secondOn
     // While adjusting there's always something to see
-    val first = textOf(c.cues.filter { it.place == null }) ?: if (adjust.on) AnnotatedString("First subtitle") else null
-    val second = if (two) textOf(c.secondCues.filter { it.place == null }) ?: if (adjust.on) AnnotatedString("Second subtitle") else null else null
+    val first = textOf(c.cues.filter { it.place == null }) ?: if (adjust.on) AnnotatedString(tr("First subtitle")) else null
+    val second = if (two) textOf(c.secondCues.filter { it.place == null }) ?: if (adjust.on) AnnotatedString(tr("Second subtitle")) else null else null
     if (first == null) adjust.bounds1 = null
     if (second == null) adjust.bounds2 = null
     if (first == null && second == null) return
@@ -231,17 +232,17 @@ fun SubAdjustControls(c: PlayerController, adjust: SubAdjust) {
             Modifier.background(Nova.BgDeep.copy(alpha = 0.80f), RoundedCornerShape(18.dp)).padding(horizontal = 20.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val name = if (!c.secondOn) "Subtitle" else if (adjust.which == 2) "Second subtitle" else "First subtitle"
+            val name = if (!c.secondOn) tr("Subtitle") else if (adjust.which == 2) tr("Second subtitle") else tr("First subtitle")
             val size = Math.round((if (adjust.which == 2) SubLook.size2 else SubLook.size1) * 100)
             Text("$name · $size%", style = NovaType.Button, color = Nova.Text)
             Spacer(Modifier.height(4.dp))
-            Text("Drag or ▲ ▼ to move · Mouse wheel or ◀ ▶ to resize", style = NovaType.Label, color = Nova.TextDim)
+            Text(tr("Drag or ▲ ▼ to move · Mouse wheel or ◀ ▶ to resize"), style = NovaType.Label, color = Nova.TextDim)
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (c.secondOn) NovaButton(if (adjust.which == 2) "First" else "Second", compact = true) { adjust.which = 3 - adjust.which }
+                if (c.secondOn) NovaButton(if (adjust.which == 2) tr("First") else tr("Second"), compact = true) { adjust.which = 3 - adjust.which }
                 NovaButton("A −", compact = true) { adjust.resize(1 / 1.1f) }
                 NovaButton("A +", compact = true) { adjust.resize(1.1f) }
-                NovaButton("Done", compact = true, primary = true) { adjust.stop() }
+                NovaButton(tr("Done"), compact = true, primary = true) { adjust.stop() }
             }
         }
     }

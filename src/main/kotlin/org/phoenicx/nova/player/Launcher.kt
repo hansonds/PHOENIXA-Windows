@@ -1,5 +1,6 @@
 package org.phoenicx.nova.player
 
+import org.phoenicx.nova.i18n.tr
 import org.phoenicx.nova.platform.Context
 import org.phoenicx.nova.platform.Toast
 import kotlinx.coroutines.CoroutineScope
@@ -29,7 +30,7 @@ object Launcher {
                     else -> item
                 }
                 if (target == null) {
-                    Toast.show("Nothing to play")
+                    Toast.show(tr("Nothing to play"))
                     return@launch
                 }
                 // What this device remembers comes first: the page may still show the position from before
@@ -44,7 +45,7 @@ object Launcher {
                 }
                 PlayerActivity.start(context, target.id, ticks, if (target.id == item.id) sel else null)
             } catch (e: Exception) {
-                Toast.show(e.message ?: "Playback failed", long = true)
+                Toast.show(e.message ?: tr("Playback failed"), long = true)
             }
         }
     }

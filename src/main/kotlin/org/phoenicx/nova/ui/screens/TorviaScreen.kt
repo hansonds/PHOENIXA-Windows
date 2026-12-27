@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.screens
 
+import org.phoenicx.nova.i18n.tr
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.ime
 import org.phoenicx.nova.data.attempt
@@ -105,7 +106,7 @@ private object TorviaMemory {
 private fun allowanceText(nav: Navigator): String? {
     val s = nav.torvia.value ?: return null
     val left = s.remainingToday ?: return null
-    return if (s.dailyLimit != null) "$left of ${s.dailyLimit} adds left today" else "$left adds left today"
+    return if (s.dailyLimit != null) tr("{0} of {1} adds left today", left, s.dailyLimit) else tr("{0} adds left today", left)
 }
 
 // ============================================================================ Search & My adds
@@ -114,7 +115,7 @@ private fun allowanceText(nav: Navigator): String? {
 fun TorviaScreen(nav: Navigator) {
     var tab by rememberSaveable { mutableIntStateOf(TorviaMemory.tab) }
     LaunchedEffect(tab) { TorviaMemory.tab = tab }
-    val label = "Add"
+    val label = tr("Add")
     // "Add a link" is for phones, tablets and computers (typing a magnet link with a TV remote is no fun)
     val ownLinks = nav.torvia.value?.ownTorrents == true && !org.phoenicx.nova.NovaApp.instance.isTv
     val shown = if (tab == 2 && !ownLinks) 0 else tab
@@ -122,9 +123,9 @@ fun TorviaScreen(nav: Navigator) {
     Column(Modifier.fillMaxSize()) {
         TopNav(nav, Screen.Torvia)
         PageHeader(label, allowanceText(nav)) {
-            SortChip("Search", shown == 0) { tab = 0 }
-            if (ownLinks) SortChip("Add a link", shown == 2) { tab = 2 }
-            SortChip("My adds", shown == 1) { tab = 1 }
+            SortChip(tr("Search"), shown == 0) { tab = 0 }
+            if (ownLinks) SortChip(tr("Add a link"), shown == 2) { tab = 2 }
+            SortChip(tr("My adds"), shown == 1) { tab = 1 }
         }
         Spacer(Modifier.height(8.dp))
         when (shown) {
@@ -166,7 +167,7 @@ private fun TorviaSearchTab(nav: Navigator) {
     Row(Modifier.padding(horizontal = Lay.side), verticalAlignment = Alignment.CenterVertically) {
         NovaTextField(
             query, { query = it }, label = "",
-            placeholder = "Movie or show name, TMDB or IMDb link…",
+            placeholder = tr("Movie or show name, TMDB or IMDb link…"),
             icon = Icons.Outlined.Search,
             imeAction = ImeAction.Search,
             focusRequester = fieldRequester,
@@ -179,9 +180,9 @@ private fun TorviaSearchTab(nav: Navigator) {
     }
     when {
         loading && results.isEmpty() -> org.phoenicx.nova.ui.components.SkeletonGrid()
-        error != null -> CenterMessage("Couldn't search", error)
-        query.trim().length >= 2 && results.isEmpty() && !loading -> CenterMessage("Nothing found", "Try another name, or paste a TMDB or IMDb link")
-        results.isEmpty() -> CenterMessage("Find a movie or show to add", "Search by name, or paste a TMDB or IMDb link")
+        error != null -> CenterMessage(tr("Couldn't search"), error)
+        query.trim().length >= 2 && results.isEmpty() && !loading -> CenterMessage(tr("Nothing found"), tr("Try another name, or paste a TMDB or IMDb link"))
+        results.isEmpty() -> CenterMessage(tr("Find a movie or show to add"), tr("Search by name, or paste a TMDB or IMDb link"))
         else -> LazyVerticalGrid(
             state = grid,
             columns = GridCells.Adaptive(UiScale.posterWidth.dp),
@@ -192,7 +193,7 @@ private fun TorviaSearchTab(nav: Navigator) {
         ) {
             items(results.size, key = { "${results[it].type}-${results[it].tmdbId}" }) { i ->
                 val t = results[i]
-                TmdbPosterCard(t.title, t.year, t.poster, if (t.isTv) "Series" else "Movie", gf.req(i), { gf.focused(i) }) {
+                TmdbPosterCard(t.title, t.year, t.poster, if (t.isTv) tr("Series") else tr("Movie"), gf.req(i), { gf.focused(i) }) {
                     nav.push(Screen.TorviaTitle(t.type, t.tmdbId, t.title))
                 }
             }
@@ -254,14 +255,14 @@ private fun TorviaAddLinkTab(nav: Navigator, openMyAdds: () -> Unit) {
                 }
             }
             read.onSuccess { (name, bytes) ->
-                if (bytes.isEmpty()) { fileError = "That file is empty."; return@onSuccess }
+                if (bytes.isEmpty()) { fileError = tr("That file is empty."); return@onSuccess }
                 fileName = name
                 fileB64 = java.util.Base64.getEncoder().encodeToString(bytes)
                 magnet = ""          // choosing a file clears the text box
                 result = null
             }.onFailure {
                 fileName = null; fileB64 = null
-                fileError = if (it.message == "big") "That file is bigger than 5 MB." else "Couldn't read that file."
+                fileError = if (it.message == "big") tr("That file is bigger than 5 MB.") else tr("Couldn't read that file.")
             }
         }
     }
@@ -296,11 +297,11 @@ private fun TorviaAddLinkTab(nav: Navigator, openMyAdds: () -> Unit) {
             .padding(start = Lay.side, end = Lay.side, bottom = Lay.listBottom(60.dp))
             .widthIn(max = 760.dp),
     ) {
-        Text("Add your own magnet link or .torrent file to TorBox.", style = NovaType.Body, color = Nova.TextDim)
+        Text(tr("Add your own magnet link or .torrent file to TorBox."), style = NovaType.Body, color = Nova.TextDim)
         allowanceText(nav)?.let { Text(it, style = NovaType.Label, color = Nova.Cyan) }
 
         // ---- 1. Link or file
-        StepTitle("1", "The link or file")
+        StepTitle("1", tr("The link or file"))
         NovaTextField(
             magnet,
             { magnet = it; if (it.isNotEmpty()) { fileName = null; fileB64 = null; fileError = null }; result = null },
@@ -313,11 +314,11 @@ private fun TorviaAddLinkTab(nav: Navigator, openMyAdds: () -> Unit) {
         )
         Spacer(Modifier.height(10.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            NovaButton("Paste", Icons.Outlined.ContentPaste) {
+            NovaButton(tr("Paste"), Icons.Outlined.ContentPaste) {
                 val t = clipboard.getText()?.text?.trim().orEmpty()
                 if (t.isNotEmpty()) { magnet = t; fileName = null; fileB64 = null; fileError = null; result = null }
             }
-            NovaButton("Choose a .torrent file", Icons.Outlined.AttachFile) {
+            NovaButton(tr("Choose a .torrent file"), Icons.Outlined.AttachFile) {
                 pickTorrent()
             }
         }
@@ -326,13 +327,13 @@ private fun TorviaAddLinkTab(nav: Navigator, openMyAdds: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlassChip("📄 $it", accent = Nova.Cyan)
                 Spacer(Modifier.width(10.dp))
-                NovaButton("Clear") { fileName = null; fileB64 = null }
+                NovaButton(tr("Clear")) { fileName = null; fileB64 = null }
             }
         }
         fileError?.let { Text(it, style = NovaType.Label, color = Nova.Rose, modifier = Modifier.padding(top = 6.dp)) }
 
         // ---- 2. Which title
-        StepTitle("2", "Which movie or show is it?")
+        StepTitle("2", tr("Which movie or show is it?"))
         val p = picked
         if (p != null) {
             Row(
@@ -348,16 +349,16 @@ private fun TorviaAddLinkTab(nav: Navigator, openMyAdds: () -> Unit) {
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(p.title, style = NovaType.Section, color = Nova.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull(p.year?.toString(), if (p.isTv) "TV show" else "Movie").joinToString(" · "),
+                    Text(listOfNotNull(p.year?.toString(), if (p.isTv) tr("TV show") else tr("Movie")).joinToString(" · "),
                         style = NovaType.Label, color = Nova.TextDim)
                 }
-                NovaButton("Change") { picked = null; openId = null; waiting = null }
+                NovaButton(tr("Change")) { picked = null; openId = null; waiting = null }
             }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 NovaTextField(
                     query, { query = it }, label = "",
-                    placeholder = "Name, TMDB or IMDb link…",
+                    placeholder = tr("Name, TMDB or IMDb link…"),
                     icon = Icons.Outlined.Search,
                     imeAction = ImeAction.Search,
                     modifier = Modifier.weight(1f),
@@ -371,24 +372,24 @@ private fun TorviaAddLinkTab(nav: Navigator, openMyAdds: () -> Unit) {
                 searching && results.isEmpty() -> Box(Modifier.fillMaxWidth().height(90.dp)) { NovaLoader() }
                 searchError != null -> Text(searchError!!, style = NovaType.Label, color = Nova.Rose)
                 query.trim().length >= 2 && results.isEmpty() && !searching ->
-                    Text("Nothing found. Try another name, or paste a TMDB or IMDb link.", style = NovaType.Label, color = Nova.TextDim)
+                    Text(tr("Nothing found. Try another name, or paste a TMDB or IMDb link."), style = NovaType.Label, color = Nova.TextDim)
                 results.isNotEmpty() -> androidx.compose.foundation.lazy.LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(results, key = { "${it.type}-${it.tmdbId}" }) { t ->
-                        TmdbPosterCard(t.title, t.year, t.poster, if (t.isTv) "Series" else "Movie") {
+                        TmdbPosterCard(t.title, t.year, t.poster, if (t.isTv) tr("Series") else tr("Movie")) {
                             picked = t; query = ""; results = emptyList()
                         }
                     }
                 }
             }
-            if (picked == null && hasSource) Text("Pick the title so it lands in the right place in Jellyfin.",
+            if (picked == null && hasSource) Text(tr("Pick the title so it lands in the right place in Jellyfin."),
                 style = NovaType.Label, color = Nova.TextFaint, modifier = Modifier.padding(top = 6.dp))
         }
 
         // ---- 3. Tag
         if (tags.isNotEmpty()) {
-            StepTitle("3", "Tag")
+            StepTitle("3", tr("Tag"))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 tags.forEach { t -> SortChip(t, t == tag) { tag = t } }
             }
@@ -400,11 +401,11 @@ private fun TorviaAddLinkTab(nav: Navigator, openMyAdds: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(56.dp)) { NovaLoader() }
                 Spacer(Modifier.width(8.dp))
-                Text("Adding to TorBox… this can take up to 20 seconds", style = NovaType.Label, color = Nova.TextDim)
+                Text(tr("Adding to TorBox… this can take up to 20 seconds"), style = NovaType.Label, color = Nova.TextDim)
             }
         } else {
             Box(Modifier.then(if (canAdd) Modifier else Modifier.graphicsLayer { alpha = 0.4f })) {
-                NovaButton("Add to TorBox", Icons.Outlined.Add, primary = true) {
+                NovaButton(tr("Add to TorBox"), Icons.Outlined.Add, primary = true) {
                     // Reads the live state, so a double tap / second OK press can't send it twice
                     if (busy) return@NovaButton
                     val title = picked ?: return@NovaButton
@@ -432,15 +433,15 @@ private fun TorviaAddLinkTab(nav: Navigator, openMyAdds: () -> Unit) {
             Text(r.message, style = NovaType.Body, color = if (r.ok) Nova.Cyan else Nova.Rose)
             if (r.ok && r.downloading) {
                 Spacer(Modifier.height(6.dp))
-                Text("TorBox is downloading it. You can follow the progress under My adds, and it appears in Jellyfin by itself when it's done.",
+                Text(tr("TorBox is downloading it. You can follow the progress under My adds, and it appears in Jellyfin by itself when it's done."),
                     style = NovaType.Label, color = Nova.TextDim)
                 Spacer(Modifier.height(10.dp))
-                NovaButton("Go to My adds", onClick = openMyAdds)
+                NovaButton(tr("Go to My adds"), onClick = openMyAdds)
             }
         }
         when {
-            openId != null -> { Spacer(Modifier.height(10.dp)); NovaButton("Open", Icons.Outlined.PlayArrow, primary = true) { nav.push(Screen.Detail(openId!!)) } }
-            waiting != null -> Text("Waiting for it to appear in Jellyfin…", style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.padding(top = 8.dp))
+            openId != null -> { Spacer(Modifier.height(10.dp)); NovaButton(tr("Open"), Icons.Outlined.PlayArrow, primary = true) { nav.push(Screen.Detail(openId!!)) } }
+            waiting != null -> Text(tr("Waiting for it to appear in Jellyfin…"), style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.padding(top = 8.dp))
         }
     }
 }
@@ -523,8 +524,8 @@ private fun TorviaAddsTab(nav: Navigator) {
                     Modifier.padding(horizontal = Lay.side).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    SortChip("Mine", !everyone) { everyone = false; userFilter = null }
-                    SortChip("Everyone", everyone && userFilter == null) { everyone = true; userFilter = null }
+                    SortChip(tr("Mine"), !everyone) { everyone = false; userFilter = null }
+                    SortChip(tr("Everyone"), everyone && userFilter == null) { everyone = true; userFilter = null }
                     if (everyone) data?.users?.forEach { u ->
                         SortChip("${u.name} (${u.count})", userFilter == u.id) { userFilter = u.id }
                     }
@@ -536,9 +537,9 @@ private fun TorviaAddsTab(nav: Navigator) {
             }
             val d = data
             when {
-                error != null -> CenterMessage("Couldn't load your adds", error)
+                error != null -> CenterMessage(tr("Couldn't load your adds"), error)
                 d == null -> NovaLoader()
-                d.items.isEmpty() -> CenterMessage("Nothing added yet", "Titles you add from Search appear here")
+                d.items.isEmpty() -> CenterMessage(tr("Nothing added yet"), tr("Titles you add from Search appear here"))
                 else -> LazyColumn(
                     contentPadding = PaddingValues(start = Lay.side, end = Lay.side, top = 6.dp, bottom = Lay.listBottom(60.dp)),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -557,14 +558,14 @@ private fun TorviaAddsTab(nav: Navigator) {
         }
         confirm?.let { a ->
             ConfirmDialog(
-                title = "Remove ${a.title}?",
-                body = "This deletes it from TorBox and it leaves Jellyfin. If it was already in TorBox before, or someone else added it too, it stays in TorBox.",
-                confirmText = "Remove",
+                title = tr("Remove {0}?", a.title),
+                body = tr("This deletes it from TorBox and it leaves Jellyfin. If it was already in TorBox before, or someone else added it too, it stays in TorBox."),
+                confirmText = tr("Remove"),
                 onConfirm = {
                     val idx = data?.items?.indexOfFirst { it.id == a.id } ?: -1
                     confirm = null
                     scope.launch {
-                        notice = runCatching { torvia.remove(a.id).message }.getOrElse { it.message ?: "Couldn't remove it." }
+                        notice = runCatching { torvia.remove(a.id).message }.getOrElse { it.message ?: tr("Couldn't remove it.") }
                         reload++
                         nav.refreshTorvia()
                         rowFocus = idx.coerceAtLeast(0)
@@ -599,32 +600,32 @@ private fun AddRow(a: TorviaAdd, showUser: Boolean, onOpen: (() -> Unit)?, onRem
             val line = listOf(a.label, a.quality, a.size).filter { it.isNotBlank() }.joinToString(" · ")
             if (line.isNotBlank()) Text(line, style = NovaType.Label, color = Nova.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val meta = listOfNotNull(
-                if (showUser && a.userName.isNotBlank()) "by ${a.userName}" else null,
+                if (showUser && a.userName.isNotBlank()) tr("by {0}", a.userName) else null,
                 a.whenText.take(10).takeIf { it.isNotBlank() },
                 when {
-                    a.jellyfinItemId != null -> "In Jellyfin"
+                    a.jellyfinItemId != null -> tr("In Jellyfin")
                     a.downloadPercent != null -> null
-                    else -> "Not in Jellyfin yet"
+                    else -> tr("Not in Jellyfin yet")
                 },
             ).joinToString(" · ")
             Text(meta, style = NovaType.Label, color = Nova.TextFaint, maxLines = 1)
             a.downloadPercent?.let { pct ->
                 Spacer(Modifier.height(6.dp))
-                GlassChip("TorBox is downloading · $pct%", accent = Nova.Cyan)
+                GlassChip(tr("TorBox is downloading · {0}%", pct), accent = Nova.Cyan)
             }
             if (Lay.phone && (onOpen != null || onRemove != null)) {
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (onOpen != null) NovaButton("Open", Icons.Outlined.PlayArrow, onClick = onOpen)
-                    if (onRemove != null) NovaButton("Remove", Icons.Outlined.Delete, onClick = onRemove)
+                    if (onOpen != null) NovaButton(tr("Open"), Icons.Outlined.PlayArrow, onClick = onOpen)
+                    if (onRemove != null) NovaButton(tr("Remove"), Icons.Outlined.Delete, onClick = onRemove)
                 }
             }
         }
         if (!Lay.phone) {
             Spacer(Modifier.width(12.dp))
-            if (onOpen != null) NovaButton("Open", Icons.Outlined.PlayArrow, focusRequester = focusRequester, onClick = onOpen)
+            if (onOpen != null) NovaButton(tr("Open"), Icons.Outlined.PlayArrow, focusRequester = focusRequester, onClick = onOpen)
             if (onOpen != null && onRemove != null) Spacer(Modifier.width(10.dp))
-            if (onRemove != null) NovaButton("Remove", Icons.Outlined.Delete, focusRequester = if (onOpen == null) focusRequester else null, onClick = onRemove)
+            if (onRemove != null) NovaButton(tr("Remove"), Icons.Outlined.Delete, focusRequester = if (onOpen == null) focusRequester else null, onClick = onRemove)
         }
     }
 }
@@ -736,19 +737,19 @@ fun TorviaTitleScreen(nav: Navigator, type: String, tmdbId: Int, name: String) {
         val d = details
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = Lay.listBottom(60.dp))) {
             if (d == null) {
-                item { if (error != null) CenterMessage("Couldn't open $name", error) else NovaLoader() }
+                item { if (error != null) CenterMessage(tr("Couldn't open {0}", name), error) else NovaLoader() }
                 return@LazyColumn
             }
             item { TitleHeader(d.title, inLibraryId, waiting, result, nav, openReq) }
 
             if (d.title.isTv && d.seasons.isNotEmpty()) {
                 item {
-                    ChipRow("Season") {
-                        d.seasons.forEach { s -> SortChip(s.name.ifBlank { "Season ${s.season}" }, s.season == season) { season = s.season; episode = 0 } }
+                    ChipRow(tr("Season")) {
+                        d.seasons.forEach { s -> SortChip(s.name.ifBlank { tr("Season {0}", s.season) }, s.season == season) { season = s.season; episode = 0 } }
                     }
                     val count = d.seasons.firstOrNull { it.season == season }?.episodes ?: 0
-                    ChipRow("Episode") {
-                        SortChip("Whole season", episode == 0) { episode = 0 }
+                    ChipRow(tr("Episode")) {
+                        SortChip(tr("Whole season"), episode == 0) { episode = 0 }
                         (1..count).forEach { e -> SortChip("E$e", episode == e) { episode = e } }
                     }
                 }
@@ -761,8 +762,8 @@ fun TorviaTitleScreen(nav: Navigator, type: String, tmdbId: Int, name: String) {
                 Spacer(Modifier.height(10.dp))
                 SectionTitle(
                     when {
-                        releases == null -> "Releases"
-                        else -> "Releases · ${shown.size} of ${all.size}"
+                        releases == null -> tr("Releases")
+                        else -> tr("Releases · {0} of {1}", shown.size, all.size)
                     },
                     Modifier.padding(horizontal = Lay.side),
                 )
@@ -773,11 +774,11 @@ fun TorviaTitleScreen(nav: Navigator, type: String, tmdbId: Int, name: String) {
                 releases == null -> item {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.size(70.dp)) { NovaLoader() }
-                        Text("Looking for cached releases… this can take a few seconds", style = NovaType.Label, color = Nova.TextDim)
+                        Text(tr("Looking for cached releases… this can take a few seconds"), style = NovaType.Label, color = Nova.TextDim)
                     }
                 }
-                all.isEmpty() -> item { Text(if (d.title.isTv && episode == 0) "No whole-season packs cached on TorBox right now. Pick an episode above to see single episodes." else "No cached releases found on TorBox for this.", style = NovaType.Body, color = Nova.TextDim, modifier = Modifier.padding(horizontal = Lay.side)) }
-                shown.isEmpty() -> item { Text("No releases match these filters.", style = NovaType.Body, color = Nova.TextDim, modifier = Modifier.padding(horizontal = Lay.side)) }
+                all.isEmpty() -> item { Text(if (d.title.isTv && episode == 0) tr("No whole-season packs cached on TorBox right now. Pick an episode above to see single episodes.") else tr("No cached releases found on TorBox for this."), style = NovaType.Body, color = Nova.TextDim, modifier = Modifier.padding(horizontal = Lay.side)) }
+                shown.isEmpty() -> item { Text(tr("No releases match these filters."), style = NovaType.Body, color = Nova.TextDim, modifier = Modifier.padding(horizontal = Lay.side)) }
                 else -> items(shown, key = { it.hash + it.fileName }) { r ->
                     val key = r.hash + r.fileName
                     ReleaseRow(
@@ -841,7 +842,7 @@ private fun TitleHeader(t: TorviaTitle, inLibraryId: String?, waiting: Boolean, 
             Column(Modifier.weight(1f).padding(top = if (t.backdrop != null) 40.dp else 0.dp)) {
                 Text(t.title, style = NovaType.Title, color = Nova.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val meta = listOfNotNull(
-                    if (t.isTv) "Series" else "Movie",
+                    if (t.isTv) tr("Series") else tr("Movie"),
                     t.year?.toString(),
                     t.rating?.let { "★ " + String.format("%.1f", it) },
                 ).joinToString(" · ")
@@ -857,8 +858,8 @@ private fun TitleHeader(t: TorviaTitle, inLibraryId: String?, waiting: Boolean, 
             Spacer(Modifier.height(8.dp))
         }
         when {
-            inLibraryId != null -> NovaButton("Open in library", Icons.Outlined.PlayArrow, primary = true, focusRequester = openReq) { nav.push(Screen.Detail(inLibraryId)) }
-            waiting -> Text("Waiting for it to appear in Jellyfin…", style = NovaType.Label, color = Nova.TextDim)
+            inLibraryId != null -> NovaButton(tr("Open in library"), Icons.Outlined.PlayArrow, primary = true, focusRequester = openReq) { nav.push(Screen.Detail(inLibraryId)) }
+            waiting -> Text(tr("Waiting for it to appear in Jellyfin…"), style = NovaType.Label, color = Nova.TextDim)
         }
     }
 }
@@ -872,37 +873,37 @@ private fun FilterPanel(all: List<TorviaRelease>, f: ReleaseFilter, note: String
             .border(1.dp, Nova.Stroke, RoundedCornerShape(14.dp))
             .padding(vertical = 8.dp),
     ) {
-        FilterLine("Quality") {
-            FilterChip("All", all.size, f.quality == "all") { set(f.copy(quality = "all")) }
+        FilterLine(tr("Quality")) {
+            FilterChip(tr("All"), all.size, f.quality == "all") { set(f.copy(quality = "all")) }
             ReleaseFilter.qualities.filter { q -> all.any { it.quality == q } }.forEach { q ->
                 FilterChip(q, all.count { it.quality == q }, f.quality == q) { set(f.copy(quality = q)) }
             }
         }
         val eps = all.count { !it.isSeasonPack && it.kind.isNotBlank() }
         val packs = all.count { it.isSeasonPack }
-        if (eps > 0 && packs > 0) FilterLine("Type") {
-            FilterChip("All", all.size, f.kind == "all") { set(f.copy(kind = "all")) }
-            FilterChip("This episode only", eps, f.kind == "episode") { set(f.copy(kind = "episode")) }
-            FilterChip("Packs", packs, f.kind == "pack") { set(f.copy(kind = "pack")) }
+        if (eps > 0 && packs > 0) FilterLine(tr("Type")) {
+            FilterChip(tr("All"), all.size, f.kind == "all") { set(f.copy(kind = "all")) }
+            FilterChip(tr("This episode only"), eps, f.kind == "episode") { set(f.copy(kind = "episode")) }
+            FilterChip(tr("Packs"), packs, f.kind == "pack") { set(f.copy(kind = "pack")) }
         }
         val nTen = all.count { it.isTenBit }
         val nHdr = all.count { it.isHdr }
         val anyCam = all.any { it.isCam }
-        if (nTen > 0 || nHdr > 0 || anyCam) FilterLine("Video") {
+        if (nTen > 0 || nHdr > 0 || anyCam) FilterLine(tr("Video")) {
             if (nTen > 0) FilterChip("10-bit", nTen, f.tenBit) { set(f.copy(tenBit = !f.tenBit)) }
-            if (nHdr > 0) FilterChip("HDR / DV", nHdr, f.hdr) { set(f.copy(hdr = !f.hdr)) }
-            if (anyCam) FilterChip("Hide CAM/TS", null, f.hideCam) { set(f.copy(hideCam = !f.hideCam)) }
+            if (nHdr > 0) FilterChip(tr("HDR / DV"), nHdr, f.hdr) { set(f.copy(hdr = !f.hdr)) }
+            if (anyCam) FilterChip(tr("Hide CAM/TS"), null, f.hideCam) { set(f.copy(hideCam = !f.hideCam)) }
         }
         val langs = ReleaseFilter.languages(all)
-        if (langs.isNotEmpty()) FilterLine("Language") {
+        if (langs.isNotEmpty()) FilterLine(tr("Language")) {
             langs.forEach { (l, n) ->
                 FilterChip(l, n, l in f.langs) { set(f.copy(langs = if (l in f.langs) f.langs - l else f.langs + l)) }
             }
         }
-        FilterLine("Sort") {
-            ReleaseFilter.sorts.forEach { (k, label) -> FilterChip(label, null, f.sort == k) { set(f.copy(sort = k)) } }
+        FilterLine(tr("Sort")) {
+            ReleaseFilter.sorts.forEach { (k, label) -> FilterChip(tr(label), null, f.sort == k) { set(f.copy(sort = k)) } }
             Spacer(Modifier.width(10.dp))
-            FilterChip("Reset", null, false, outlined = true) { set(ReleaseFilter()) }
+            FilterChip(tr("Reset"), null, false, outlined = true) { set(ReleaseFilter()) }
         }
         if (note != null) Text(note, style = NovaType.Caption, color = Nova.TextFaint, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
     }
@@ -978,9 +979,9 @@ private fun ReleaseRow(r: TorviaRelease, best: Boolean, focusRequester: FocusReq
                     Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (best) GlassChip("Best", accent = Nova.Cyan)
+                    if (best) GlassChip(tr("Best"), accent = Nova.Cyan)
                     if (r.label.isNotBlank()) GlassChip(r.label)
-                    if (r.isCam) GlassChip("⚠ CAM/TS", accent = Nova.Rose) else if (r.source.isNotBlank()) GlassChip(r.source)
+                    if (r.isCam) GlassChip(tr("⚠ CAM/TS"), accent = Nova.Rose) else if (r.source.isNotBlank()) GlassChip(r.source)
                     if (r.quality.isNotBlank() && r.quality != "?") GlassChip(r.quality, accent = Nova.Cyan)
                     listOf(
                         r.codec, r.hdr, if (r.bitDepth > 0) "${r.bitDepth}-bit" else "",
@@ -991,15 +992,15 @@ private fun ReleaseRow(r: TorviaRelease, best: Boolean, focusRequester: FocusReq
                 Text(r.name, style = NovaType.Label, color = Nova.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (r.source.isBlank() && r.codec.isBlank()) Text(r.summary, style = NovaType.Label, color = Nova.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (r.playsLabel.isNotBlank()) {
-                    Text("Plays ${r.playsLabel}" + if (r.fileName.isNotBlank()) " · ${r.fileName}" else "",
+                    Text(tr("Plays {0}", r.playsLabel) + if (r.fileName.isNotBlank()) " · ${r.fileName}" else "",
                         style = NovaType.Label, color = Nova.TextFaint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Spacer(Modifier.width(12.dp))
             Column(horizontalAlignment = Alignment.End) {
-                Text(if (r.isSeasonPack && r.playsLabel.isNotBlank()) "Episode ${r.size}" else r.size, style = NovaType.Section, color = Nova.Text, fontWeight = FontWeight.Bold)
-                if (r.packSize.isNotBlank()) Text("pack ${r.packSize}", style = NovaType.Label, color = Nova.TextFaint)
-                Text(listOf(r.speed, "${r.seeders} seeds").filter { it.isNotBlank() }.joinToString(" · "), style = NovaType.Label, color = Nova.TextDim)
+                Text(if (r.isSeasonPack && r.playsLabel.isNotBlank()) tr("Episode {0}", r.size) else r.size, style = NovaType.Section, color = Nova.Text, fontWeight = FontWeight.Bold)
+                if (r.packSize.isNotBlank()) Text(tr("pack {0}", r.packSize), style = NovaType.Label, color = Nova.TextFaint)
+                Text(listOf(r.speed, tr("{0} seeds", r.seeders)).filter { it.isNotBlank() }.joinToString(" · "), style = NovaType.Label, color = Nova.TextDim)
             }
         }
     }
@@ -1019,7 +1020,7 @@ private fun AddDialog(
     val addReq = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(100); runCatching { addReq.requestFocus() } }
     DialogFrame(onDismiss) {
-        Text("Add this release?", style = NovaType.Title, color = Nova.Text)
+        Text(tr("Add this release?"), style = NovaType.Title, color = Nova.Text)
         Spacer(Modifier.height(10.dp))
         Text(release.name, style = NovaType.Body, color = Nova.Text, maxLines = 3, overflow = TextOverflow.Ellipsis)
         Text(release.summary, style = NovaType.Label, color = Nova.TextDim)
@@ -1029,7 +1030,7 @@ private fun AddDialog(
         }
         if (tags.size > 1) {
             Spacer(Modifier.height(14.dp))
-            Text("ADD TO", style = NovaType.Caption, color = Nova.TextFaint)
+            Text(tr("ADD TO"), style = NovaType.Caption, color = Nova.TextFaint)
             Spacer(Modifier.height(6.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 tags.forEach { t -> SortChip(t, t == tag) { tag = t } }
@@ -1040,16 +1041,16 @@ private fun AddDialog(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp)) { NovaLoader() }
                 Spacer(Modifier.width(10.dp))
-                Text("Adding to TorBox… this can take up to half a minute", style = NovaType.Label, color = Nova.TextDim)
+                Text(tr("Adding to TorBox… this can take up to half a minute"), style = NovaType.Label, color = Nova.TextDim)
             }
             Spacer(Modifier.height(12.dp))
         }
         // The Add button stays in place while it works, so the highlight doesn't fall off the box
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            NovaButton(if (busy) "Adding…" else "Add", Icons.Outlined.Add, primary = true, focusRequester = addReq) {
+            NovaButton(if (busy) tr("Adding…") else tr("Add"), Icons.Outlined.Add, primary = true, focusRequester = addReq) {
                 if (!busy) onAdd(tag.ifBlank { null })
             }
-            if (!busy) NovaButton("Cancel", onClick = onDismiss)
+            if (!busy) NovaButton(tr("Cancel"), onClick = onDismiss)
         }
     }
 }
@@ -1058,9 +1059,12 @@ private fun AddDialog(
 internal fun ConfirmDialog(
     title: String, body: String, confirmText: String, onConfirm: () -> Unit, onDismiss: () -> Unit,
     icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Outlined.Delete,
+    cancelText: String = tr("Cancel"),
 ) {
     val cancelReq = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(100); runCatching { cancelReq.requestFocus() } }
+    // Keeps trying for a moment: a busy TV may not have drawn the buttons yet
+    var got by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { repeat(15) { delay(100); if (got) return@LaunchedEffect; runCatching { cancelReq.requestFocus() } } }
     BackHandler { onDismiss() }
     DialogFrame(onDismiss) {
         Text(title, style = NovaType.Title, color = Nova.Text)
@@ -1068,8 +1072,8 @@ internal fun ConfirmDialog(
         Text(body, style = NovaType.Body, color = Nova.TextDim)
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            NovaButton("Cancel", focusRequester = cancelReq, onClick = onDismiss)
-            NovaButton(confirmText, icon, primary = true, onClick = onConfirm)
+            NovaButton(cancelText, focusRequester = cancelReq, onFocused = { got = true }, onClick = onDismiss)
+            NovaButton(confirmText, icon, primary = true, onFocused = { got = true }, onClick = onConfirm)
         }
     }
 }

@@ -79,6 +79,12 @@ object PlayerHost {
     /** The player screen's keyboard shortcuts (set by the screen) */
     var keyHandler: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null
 
+    /** Play, pause, next… pressed on the phone's remote (set by the screen) */
+    var mediaButton: ((String) -> Unit)? = null
+
+    /** The window that gets the remote's buttons: the player's controls, or the pages */
+    val topWindow: java.awt.Window? get() = if (isOpen) overlay ?: mainWindow else mainWindow
+
     /** Window size in pixels, for the controls' layout */
     private var overlaySize by mutableStateOf(IntSize.Zero)
 

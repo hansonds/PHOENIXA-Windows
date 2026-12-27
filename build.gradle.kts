@@ -89,7 +89,7 @@ compose.desktop {
             copyright = "© 2026 Hanson D (phoenicx.org)"
             // The libVLC player files are put in here by the build workflow
             appResourcesRootDir.set(project.layout.projectDirectory.dir("appResources"))
-            modules("java.net.http", "java.sql", "jdk.unsupported", "java.naming", "jdk.crypto.ec", "java.management")
+            modules("java.net.http", "java.sql", "jdk.unsupported", "java.naming", "jdk.crypto.ec", "java.management", "jdk.localedata")
             windows {
                 iconFile.set(project.file("src/main/resources/icons/phoenixa.ico"))
                 menuGroup = "PHOENIXA"

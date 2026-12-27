@@ -1,5 +1,6 @@
 package org.phoenicx.nova.data
 
+import org.phoenicx.nova.i18n.tr
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -238,7 +239,7 @@ data class Item(
                 }
                 if (a.channels >= 6) out += if (a.channels >= 8) "7.1" else "5.1"
             }
-            if (mediaSources.size > 1) out += "${mediaSources.size} versions"
+            if (mediaSources.size > 1) out += tr("{0} versions", mediaSources.size)
             return out
         }
 

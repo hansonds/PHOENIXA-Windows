@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.screens
 
+import org.phoenicx.nova.i18n.tr
 import org.phoenicx.nova.ui.components.wrapRowFocus
 
 import androidx.compose.foundation.background
@@ -212,15 +213,15 @@ fun LibraryScreen(nav: Navigator, lib: Library) {
 
     Column(Modifier.fillMaxSize()) {
         TopNav(nav, Screen.Lib(lib))
-        PageHeader(lib.name, if (total >= 0) "$total titles" else null) {
+        PageHeader(lib.name, if (total >= 0) tr("{0} titles", total) else null) {
             sorts.forEachIndexed { i, s ->
-                SortChip(s.label, i == sortIdx) { sortIdx = i }
+                SortChip(tr(s.label), i == sortIdx) { sortIdx = i }
             }
         }
         when {
-            items.isEmpty() && error != null -> CenterMessage("Couldn't load library", error)
+            items.isEmpty() && error != null -> CenterMessage(tr("Couldn't load library"), error)
             items.isEmpty() && (loading || total < 0) -> org.phoenicx.nova.ui.components.SkeletonGrid()
-            items.isEmpty() -> CenterMessage("Nothing here yet")
+            items.isEmpty() -> CenterMessage(tr("Nothing here yet"))
             else -> org.phoenicx.nova.ui.components.TouchRefresh({ loadMore(reset = true) }, Modifier.fillMaxSize()) { LazyVerticalGrid(
                 state = grid,
                 columns = GridCells.Adaptive(UiScale.posterWidth.dp),

@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.components
 
+import org.phoenicx.nova.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.LaunchedEffect
@@ -183,7 +184,7 @@ fun NovaTextField(
                     color = if (value.isEmpty()) Nova.TextFaint else Nova.Text,
                     modifier = Modifier.weight(1f),
                 )
-                if (displayFocused) Text("OK to type", style = NovaType.Label, color = Nova.TextFaint)
+                if (displayFocused) Text(tr("OK to type"), style = NovaType.Label, color = Nova.TextFaint)
             }
         } else {
             BasicTextField(

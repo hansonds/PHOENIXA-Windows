@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.screens
 
+import org.phoenicx.nova.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -68,11 +69,11 @@ fun DownloadsScreen(nav: Navigator) {
     Column(Modifier.fillMaxSize()) {
         TopNav(nav, Screen.Settings)
         PageHeader(
-            "Downloads",
-            "${list.count { it.done && !Downloads.removedByAndroid(it) }} ready · ${formatSize(Downloads.usedBytes())} used · ${formatSize(Downloads.freeBytes())} free on this PC",
+            tr("Downloads"),
+            tr("{0} ready · {1} used · {2} free on this device", list.count { it.done && !Downloads.removedByAndroid(it) }, formatSize(Downloads.usedBytes()), formatSize(Downloads.freeBytes())),
         ) {
             // Windows: open the downloads folder in File Explorer
-            SortChip("Open folder", false) { org.phoenicx.nova.platform.Os.openFolder(Downloads.root()) }
+            SortChip(tr("Open folder"), false) { org.phoenicx.nova.platform.Os.openFolder(Downloads.root()) }
         }
         LazyColumn(
             contentPadding = PaddingValues(start = Lay.side, end = Lay.side, top = 8.dp, bottom = Lay.listBottom(120.dp)),
@@ -87,7 +88,7 @@ fun DownloadsScreen(nav: Navigator) {
                     Icon(Icons.Outlined.Lock, null, tint = Nova.Cyan, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        "Downloads are kept in PHOENIXA's own folder on this PC and play right here, also without internet (handy when travelling with a laptop). If a file goes missing, you can download it again.",
+                        tr("Downloads are kept in PHOENIXA's own folder on this PC and play right here, also without internet (handy when travelling with a laptop). If a file goes missing, you can download it again."),
                         style = NovaType.Label.copy(fontSize = 13.sp), color = Nova.TextDim,
                     )
                 }
@@ -97,9 +98,9 @@ fun DownloadsScreen(nav: Navigator) {
                     Column(Modifier.fillMaxWidth().padding(top = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Outlined.DownloadForOffline, null, tint = Nova.TextFaint, modifier = Modifier.size(56.dp))
                         Spacer(Modifier.height(12.dp))
-                        Text("Nothing downloaded yet", style = NovaType.Section, color = Nova.Text)
+                        Text(tr("Nothing downloaded yet"), style = NovaType.Section, color = Nova.Text)
                         Spacer(Modifier.height(4.dp))
-                        Text("Open a movie or episode and tap Download.", style = NovaType.Body, color = Nova.TextDim)
+                        Text(tr("Open a movie or episode and tap Download."), style = NovaType.Body, color = Nova.TextDim)
                     }
                 }
             }
@@ -116,10 +117,10 @@ fun DownloadsScreen(nav: Navigator) {
 
     confirm?.let { r ->
         OptionSheet(
-            title = if (r.done) "Delete ${r.name}?" else "Stop downloading ${r.name}?",
+            title = if (r.done) tr("Delete {0}?", r.name) else tr("Stop downloading {0}?", r.name),
             options = listOf(
-                SheetOption(if (r.done) "Delete download" else "Stop and delete", if (r.doneBytes > 0) "Frees ${formatSize(r.doneBytes)}" else "", false),
-                SheetOption("Cancel", "", false),
+                SheetOption(if (r.done) tr("Delete download") else tr("Stop and delete"), if (r.doneBytes > 0) tr("Frees {0}", formatSize(r.doneBytes)) else "", false),
+                SheetOption(tr("Cancel"), "", false),
             ),
             onSelect = { i -> if (i == 0) Downloads.delete(r.id); confirm = null },
             onDismiss = { confirm = null },
@@ -151,13 +152,13 @@ private fun DownloadRow(r: DownloadRec, onPlay: () -> Unit, onRetry: () -> Unit,
                 Text(r.name + (r.year?.let { " ($it)" } ?: ""), style = NovaType.Button, color = Nova.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(4.dp))
-            val status = if (removed) "The file is missing from this PC · download again to watch" else when (r.state) {
+            val status = if (removed) tr("The file is missing from this PC · download again to watch") else when (r.state) {
                 "done" -> formatSize(r.doneBytes) + (if (r.resumeMs > 0 && r.runTimeTicks > 0)
-                    " · ${((r.resumeMs * 10_000 * 100) / r.runTimeTicks).coerceIn(0, 99)}% watched" else " · Ready offline")
-                "downloading" -> Downloads.progressText.value[r.id]?.let { "Downloading $it" }
-                    ?: "Downloading ${r.percent}% · ${formatSize(r.doneBytes)} of ${formatSize(r.totalBytes)}"
-                "queued" -> r.error ?: (if (r.doneBytes > 0) "Paused at ${r.percent}% · waiting for internet" else "Waiting…")
-                else -> "Failed: " + (r.error ?: "try again")
+                    " " + tr("· {0}% watched", ((r.resumeMs * 10_000 * 100) / r.runTimeTicks).coerceIn(0, 99)) else " " + tr("· Ready offline"))
+                "downloading" -> Downloads.progressText.value[r.id]?.let { tr("Downloading") + " " + it }
+                    ?: tr("Downloading {0}% · {1} of {2}", r.percent, formatSize(r.doneBytes), formatSize(r.totalBytes))
+                "queued" -> r.error?.let { org.phoenicx.nova.i18n.ServerWords.show(it) } ?: (if (r.doneBytes > 0) tr("Paused at {0}% · waiting for internet", r.percent) else tr("Waiting…"))
+                else -> tr("Failed:") + " " + (r.error?.let { org.phoenicx.nova.i18n.ServerWords.show(it) } ?: tr("try again"))
             }
             Text(status, style = NovaType.Label.copy(fontSize = 12.sp),
                 color = if (r.state == "failed" || removed) Nova.Gold else Nova.TextDim, maxLines = 2)

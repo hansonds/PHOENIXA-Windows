@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.screens
 
+import org.phoenicx.nova.i18n.tr
 import org.phoenicx.nova.ui.components.wrapRowFocus
 
 import androidx.compose.foundation.layout.Arrangement
@@ -53,14 +54,14 @@ fun FavoritesScreen(nav: Navigator) {
 
     Column(Modifier.fillMaxSize()) {
         TopNav(nav, Screen.Favorites)
-        PageHeader("Favorites", items?.let { "${it.size} titles" }) {
-            filters.forEachIndexed { i, f -> SortChip(f.first, i == filter) { filter = i } }
+        PageHeader(tr("Favorites"), items?.let { tr("{0} titles", it.size) }) {
+            filters.forEachIndexed { i, f -> SortChip(tr(f.first), i == filter) { filter = i } }
         }
         val list = items
         when {
             list == null -> org.phoenicx.nova.ui.components.SkeletonGrid()
-            error != null -> CenterMessage("Couldn't load favorites", error)
-            list.isEmpty() -> CenterMessage("No favorites yet", "Press ♥ on any movie or show to save it here")
+            error != null -> CenterMessage(tr("Couldn't load favorites"), error)
+            list.isEmpty() -> CenterMessage(tr("No favorites yet"), tr("Press ♥ on any movie or show to save it here"))
             else -> LazyVerticalGrid(
                 state = grid,
                 columns = GridCells.Adaptive(UiScale.posterWidth.dp),

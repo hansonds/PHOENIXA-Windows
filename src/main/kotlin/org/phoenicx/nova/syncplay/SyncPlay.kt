@@ -1,5 +1,6 @@
 package org.phoenicx.nova.syncplay
 
+import org.phoenicx.nova.i18n.tr
 import org.phoenicx.nova.platform.Handler
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.CoroutineScope
@@ -117,31 +118,32 @@ object SyncPlay {
 
     /** Create a group and (optionally) start a title in it. Returns an error message, or null when it worked. */
     suspend fun create(startWith: Item?): String? {
-        if (!connect()) return "Couldn't connect to the server for SyncPlay."
-        val name = "${prefs.userName ?: "PHOENIXA"}'s watch party"
+        if (!connect()) return tr("Couldn't connect to the server for SyncPlay.")
+        val name = tr("{0}'s watch party", prefs.userName ?: "PHOENIXA")
         val (code, _) = runCatching { api.raw("POST", "/SyncPlay/New", JSONObject().put("GroupName", name)) }.getOrElse { -1 to "" }
         if (code !in 200..299) return deniedText(code, "create")
-        if (withTimeoutOrNull(6000) { while (group.value == null) delay(100) } == null) return "The server didn't answer. Try again."
+        if (withTimeoutOrNull(6000) { while (group.value == null) delay(100) } == null) return tr("The server didn't answer. Try again.")
         if (startWith != null) playForEveryone(startWith)
         return null
     }
 
     suspend fun join(id: String): String? {
-        if (!connect()) return "Couldn't connect to the server for SyncPlay."
+        if (!connect()) return tr("Couldn't connect to the server for SyncPlay.")
         val (code, _) = runCatching { api.raw("POST", "/SyncPlay/Join", JSONObject().put("GroupId", id)) }.getOrElse { -1 to "" }
         if (code !in 200..299) return deniedText(code, "join")
-        if (withTimeoutOrNull(6000) { while (group.value == null) delay(100) } == null) return "The server didn't answer. Try again."
+        if (withTimeoutOrNull(6000) { while (group.value == null) delay(100) } == null) return tr("The server didn't answer. Try again.")
         return null
     }
 
     fun leave() {
         scope.launch { runCatching { api.raw("POST", "/SyncPlay/Leave") } }
-        left("You left SyncPlay")
+        left(tr("You left SyncPlay"))
     }
 
     private fun deniedText(code: Int, what: String) = when (code) {
-        401, 403 -> "Your account isn't allowed to $what SyncPlay groups. The server owner can allow it under Dashboard → Users → SyncPlay."
-        else -> "Couldn't $what the group (error $code)."
+        401, 403 -> if (what == "join") tr("Your account isn't allowed to join SyncPlay groups. The server owner can allow it under Dashboard → Users → SyncPlay.")
+            else tr("Your account isn't allowed to create SyncPlay groups. The server owner can allow it under Dashboard → Users → SyncPlay.")
+        else -> if (what == "join") tr("Couldn't join the group (error {0}).", code) else tr("Couldn't create the group (error {0}).", code)
     }
 
     private fun left(msg: String?) {
@@ -157,14 +159,14 @@ object SyncPlay {
 
     /** Play a title for everyone in the group (series/season: the next episode, followed by the rest) */
     suspend fun playForEveryone(item: Item, fromStart: Boolean = false) {
-        val (ids, startTicks) = runCatching { queueFor(item, fromStart) }.getOrElse { return say("Couldn't start that title") }
-        if (ids.isEmpty()) return say("Nothing to play")
+        val (ids, startTicks) = runCatching { queueFor(item, fromStart) }.getOrElse { return say(tr("Couldn't start that title")) }
+        if (ids.isEmpty()) return say(tr("Nothing to play"))
         val body = JSONObject()
             .put("PlayingQueue", JSONArray(ids))
             .put("PlayingItemPosition", 0)
             .put("StartPositionTicks", startTicks)
         val (code, _) = runCatching { api.raw("POST", "/SyncPlay/SetNewQueue", body) }.getOrElse { -1 to "" }
-        if (code !in 200..299) say("Couldn't start it for the group")
+        if (code !in 200..299) say(tr("Couldn't start it for the group"))
     }
 
     private suspend fun queueFor(item: Item, fromStart: Boolean): Pair<List<String>, Long> {
@@ -229,9 +231,9 @@ object SyncPlay {
         wsOpen = false; ws = null
         keepAliveJob?.cancel()
         if (!inGroup) return
-        if (reconnects >= 5) { left("SyncPlay connection lost"); return }
+        if (reconnects >= 5) { left(tr("SyncPlay connection lost")); return }
         reconnects++
-        say("Reconnecting to SyncPlay…")
+        say(tr("Reconnecting to SyncPlay…"))
         scope.launch { delay(2000L * reconnects); if (inGroup && ws == null) openSocket() }
     }
 
@@ -251,8 +253,13 @@ object SyncPlay {
             }
             "SyncPlayGroupUpdate" -> onGroupUpdate(msg.optJSONObject("Data") ?: return)
             "SyncPlayCommand" -> onCommand(msg.optJSONObject("Data") ?: return)
+            // (A phone used as the TV's remote: the server may send its buttons here)
+            else -> org.phoenicx.nova.remote.TvRemote.command(msg)
         }
     }
+
+    /** A watch party's message that came through the remote's connection */
+    fun heardElsewhere(text: String) { if (ws != null || inGroup) runCatching { onSocketMessage(text) } }
 
     /** Works out how far our clock is from the server's (a few quick round trips; the fastest wins) */
     private fun startClockSync() {
@@ -298,26 +305,26 @@ object SyncPlay {
                     d?.optJSONArray("Participants").strings(),
                     d?.optString("State") ?: "Idle",
                 )
-                say("You joined ${group.value?.name}")
+                say(tr("You joined {0}", group.value?.name))
             }
             "UserJoined" -> {
                 val who = u.optString("Data")
                 group.value = group.value?.let { g -> g.copy(members = (g.members + who).distinct()) }
-                if (who.isNotBlank()) say("$who joined")
+                if (who.isNotBlank()) say(tr("{0} joined", who))
             }
             "UserLeft" -> {
                 val who = u.optString("Data")
                 group.value = group.value?.let { g -> g.copy(members = g.members - who) }
-                if (who.isNotBlank()) say("$who left")
+                if (who.isNotBlank()) say(tr("{0} left", who))
             }
             "GroupLeft" -> left(null)
-            "NotInGroup", "GroupDoesNotExist" -> left("The SyncPlay group has ended")
-            "CreateGroupDenied", "JoinGroupDenied" -> say("Your account isn't allowed to use SyncPlay")
-            "LibraryAccessDenied" -> say("Someone in the group can't see this title")
+            "NotInGroup", "GroupDoesNotExist" -> left(tr("The SyncPlay group has ended"))
+            "CreateGroupDenied", "JoinGroupDenied" -> say(tr("Your account isn't allowed to use SyncPlay"))
+            "LibraryAccessDenied" -> say(tr("Someone in the group can't see this title"))
             "StateUpdate" -> {
                 val st = u.optJSONObject("Data")?.optString("State") ?: return
                 group.value = group.value?.copy(state = st)
-                if (st == "Waiting") say("Waiting for everyone…")
+                if (st == "Waiting") say(tr("Waiting for everyone…"))
             }
             "PlayQueue" -> onPlayQueue(u.optJSONObject("Data") ?: return)
         }

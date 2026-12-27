@@ -1,5 +1,6 @@
 package org.phoenicx.nova.download
 
+import org.phoenicx.nova.i18n.tr
 import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -170,16 +171,16 @@ object Downloads {
         val api = app().api
         if (get(item.id) != null) return@withContext null
         // The server owner decides who may download
-        val (code, body) = runCatching { api.raw("GET", "/Users/${api.userId}") }.getOrElse { return@withContext "Couldn't reach the server" }
+        val (code, body) = runCatching { api.raw("GET", "/Users/${api.userId}") }.getOrElse { return@withContext tr("Couldn't reach the server") }
         if (code == 200) {
             val allowed = runCatching { JSONObject(body).optJSONObject("Policy")?.optBoolean("EnableContentDownloading", true) }.getOrNull() ?: true
-            if (!allowed) return@withContext "Your account isn't allowed to download. The server owner can turn on \"Allow media downloading\" for you (Dashboard → Users)."
+            if (!allowed) return@withContext tr("Your account isn't allowed to download. The server owner can turn on \"Allow media downloading\" for you (Dashboard → Users).")
         }
         val full = runCatching { api.item(item.id) }.getOrElse { item }
         val ms = full.mediaSources.firstOrNull { it.id == sel?.mediaSourceId } ?: full.mediaSources.firstOrNull()
         val size = ms?.size ?: 0L
         if (size > 0 && size + 300L * 1024 * 1024 > freeBytes()) {
-            return@withContext "Not enough space: it needs ${formatSize(size)}, this PC has ${formatSize(freeBytes())} free."
+            return@withContext tr("Not enough space: it needs {0}, your phone has {1} free.", formatSize(size), formatSize(freeBytes()))
         }
         val rec = DownloadRec(
             id = full.id, name = full.name, type = full.type, year = full.year, overview = full.overview,
@@ -322,7 +323,7 @@ fun formatSize(b: Long): String = when {
 
 /** Downloads the waiting titles one after another in the background (resumes after a dropped connection) */
 class DownloadWorker {
-    private var currentTitle = "Downloading"
+    private var currentTitle = tr("Downloading")
 
     private fun gone(id: String) = Downloads.all.value.none { it.id == id }
 
@@ -348,7 +349,7 @@ class DownloadWorker {
                 }
                 attempts = 0
                 Downloads.update(next.id) { it.copy(state = "failed", error = e.message ?: "Download failed") }
-                Downloads.notify("Download failed", next.title + " · try again in Downloads")
+                Downloads.notify(tr("Download failed"), next.title + " · " + tr("try again"))
             }
         }
     }
@@ -407,9 +408,9 @@ class DownloadWorker {
                             val pct = if (total > 0) ((have * 100) / total).toInt() else 0
                             val waiting = Downloads.waiting().count { r -> r.id != id }
                             val text = buildString {
-                                append(if (total > 0) "$pct% · ${formatSize(have)} of ${formatSize(total)}" else formatSize(have))
+                                append(if (total > 0) tr("{0}% · {1} of {2}", pct, formatSize(have), formatSize(total)) else formatSize(have))
                                 append(" · ${formatSize(speed)}/s")
-                                if (waiting > 0) append(" · $waiting more waiting")
+                                if (waiting > 0) append(" " + tr("· {0} more waiting", waiting))
                             }
                             Downloads.progressText.value = Downloads.progressText.value + (id to text)
                         }
@@ -429,6 +430,6 @@ class DownloadWorker {
             it.copy(state = "done", doneBytes = final.length(), totalBytes = final.length(), videoFile = final.name,
                 source = Downloads.sourceJson(src, subFiles), error = null)
         }
-        Downloads.notify("Downloaded", rec.title + " · ready to watch offline")
+        Downloads.notify(tr("Downloaded"), rec.title + " " + tr("· ready to watch offline"))
     }
 }

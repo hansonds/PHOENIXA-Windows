@@ -17,6 +17,10 @@ sealed class Screen {
     data object Settings : Screen()
     /** Phones: downloads for offline viewing */
     data object Downloads : Screen()
+    /** Phones: a remote for the TV */
+    data object Remote : Screen()
+    /** Settings → Seasonal themes */
+    data object Seasons : Screen()
     /** Settings → Dashboard (server admins) */
     data object Dashboard : Screen()
     data class Detail(val itemId: String) : Screen()
@@ -32,6 +36,11 @@ sealed class Screen {
 class Navigator(start: Screen) {
     val stack = mutableStateListOf(start)
     val libraries = mutableStateOf<List<Library>>(emptyList())
+
+    /** The list of libraries has been answered by the server for this person */
+    val librariesKnown = mutableStateOf(false)
+
+    fun showLibraries(l: List<Library>) { libraries.value = l; librariesKnown.value = true }
 
     /** Search & Add status from the server's Torvia plugin; null = not available (button hidden) */
     val torvia = mutableStateOf<org.phoenicx.nova.data.TorviaStatus?>(null)
@@ -69,6 +78,12 @@ class Navigator(start: Screen) {
     var favFilter = 0
 
     fun push(s: Screen) { stack.add(s) }
+
+    /** The same page for another title, without a step for Back */
+    fun replace(old: Screen, new: Screen) {
+        val i = stack.lastIndexOf(old)
+        if (i >= 0) stack[i] = new
+    }
 
     /** Top-level tabs replace everything above Home. */
     fun tab(s: Screen) {

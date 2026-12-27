@@ -1,5 +1,7 @@
 package org.phoenicx.nova.data
 
+import org.phoenicx.nova.i18n.tr
+
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -56,9 +58,9 @@ class ServerAdmin(private val api: JellyfinApi) {
             ?: body.trim().trim('"').takeIf { it.isNotBlank() && it.length < 200 && !it.startsWith("<") }
         throw AdminException(
             msg?.takeIf { it.isNotBlank() } ?: when (code) {
-                401, 403 -> "Only server admins can do this."
-                404 -> "Your server doesn't have this (it may be an older Jellyfin)."
-                else -> "The server answered with error $code."
+                401, 403 -> tr("Only server admins can do this.")
+                404 -> tr("Your server doesn't have this (it may be an older Jellyfin).")
+                else -> tr("The server answered with error {0}.", code)
             }
         )
     }
@@ -198,7 +200,7 @@ class ServerAdmin(private val api: JellyfinApi) {
 
     /** Saves a library's settings. Its folders are taken from the server as they are right now. */
     suspend fun saveLibraryOptions(itemId: String, options: JSONObject) {
-        val now = libraries().firstOrNull { it.itemId == itemId } ?: throw AdminException("This library isn't on the server any more.")
+        val now = libraries().firstOrNull { it.itemId == itemId } ?: throw AdminException(tr("This library isn't on the server any more."))
         val o = JSONObject(options.toString()).put("PathInfos", now.options.optJSONArray("PathInfos") ?: JSONArray(now.paths.map { JSONObject().put("Path", it) }))
         send("POST", "/Library/VirtualFolders/LibraryOptions", JSONObject().put("Id", itemId).put("LibraryOptions", o))
     }
@@ -252,7 +254,7 @@ class ServerAdmin(private val api: JellyfinApi) {
         JSONArray(get("/ScheduledTasks?isHidden=false")).objects().map { t ->
             val last = t.optJSONObject("LastExecutionResult")
             SchedTask(
-                id = t.s("Id"), name = t.s("Name"), category = t.s("Category").ifBlank { "Other" }, description = t.s("Description"),
+                id = t.s("Id"), name = t.s("Name"), category = t.s("Category").ifBlank { tr("Other") }, description = t.s("Description"),
                 state = t.s("State"), progress = t.optDouble("CurrentProgressPercentage", 0.0).let { if (it.isNaN()) 0.0 else it },
                 lastStatus = last?.s("Status")?.ifBlank { null }, lastEnd = last?.s("EndTimeUtc")?.ifBlank { null },
             )
@@ -276,7 +278,7 @@ class ServerAdmin(private val api: JellyfinApi) {
             val newest = p.optJSONArray("versions").objects().maxWithOrNull { a, b -> AdminApi.compareVersions(a.s("version"), b.s("version")) }
             CatalogPackage(
                 name = p.s("name"), guid = p.s("guid"), description = p.s("description").ifBlank { p.s("overview") },
-                category = p.s("category").ifBlank { "Other" }, latest = newest?.s("version")?.ifBlank { null }, repoUrl = newest?.s("repositoryUrl")?.ifBlank { null },
+                category = p.s("category").ifBlank { tr("Other") }, latest = newest?.s("version")?.ifBlank { null }, repoUrl = newest?.s("repositoryUrl")?.ifBlank { null },
             )
         }.sortedBy { it.name.lowercase() }
 

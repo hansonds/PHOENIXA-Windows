@@ -11,6 +11,13 @@ import org.json.JSONObject
  */
 object DeviceProfile {
 
+    /** Too large a picture to play? A PC can calculate what its graphics card can't decode, so never */
+    @Suppress("UNUSED_PARAMETER")
+    fun tooHeavy(codec: String, width: Int, height: Int): Boolean = false
+
+    /** For a request where the server converts (a PC plays every size) */
+    fun converting(progressive: Boolean): JSONObject = get(progressive)
+
     @Volatile private var cached: JSONObject? = null
     @Volatile private var cachedProgressive: JSONObject? = null
 

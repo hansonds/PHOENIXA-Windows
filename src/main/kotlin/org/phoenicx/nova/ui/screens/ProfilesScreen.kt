@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.screens
 
+import org.phoenicx.nova.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -95,7 +96,7 @@ fun ProfilesScreen(
             )
             Spacer(Modifier.height(18.dp))
             Text(
-                if (manage) "Manage profiles" else "Who's watching?",
+                if (manage) tr("Manage profiles") else tr("Who's watching?"),
                 style = NovaType.Display.copy(fontSize = if (Lay.phone) 30.sp else 42.sp), color = Nova.Text,
             )
             Spacer(Modifier.height(if (Lay.phone) 28.dp else 44.dp))
@@ -118,7 +119,7 @@ fun ProfilesScreen(
                 }
                 if (!manage) {
                     ProfileTile(
-                        name = "Add profile", sub = null, size = avatar, color = Color(0x22FFFFFF),
+                        name = tr("Add profile"), sub = null, size = avatar, color = Color(0x22FFFFFF),
                         image = null, icon = Icons.Outlined.Add, badge = null, current = false,
                         requester = if (profiles.isEmpty()) firstRequester else null,
                     ) { onAdd() }
@@ -126,7 +127,7 @@ fun ProfilesScreen(
             }
             Spacer(Modifier.height(if (Lay.phone) 30.dp else 46.dp))
             if (profiles.isNotEmpty()) {
-                NovaButton(if (manage) "Done" else "Manage profiles", if (manage) null else Icons.Outlined.Edit) {
+                NovaButton(if (manage) tr("Done") else tr("Manage profiles"), if (manage) null else Icons.Outlined.Edit) {
                     manage = !manage; refocus++
                 }
             }
@@ -135,10 +136,10 @@ fun ProfilesScreen(
 
     confirm?.let { p ->
         OptionSheet(
-            title = "Remove ${p.userName}?",
+            title = tr("Remove {0}?", p.userName),
             options = listOf(
-                SheetOption("Remove from this device", "Signs ${p.userName} out here. Nothing changes on the server.", false),
-                SheetOption("Cancel", "", false),
+                SheetOption(tr("Remove from this device"), tr("Signs {0} out here. Nothing changes on the server.", p.userName), false),
+                SheetOption(tr("Cancel"), "", false),
             ),
             onSelect = { i ->
                 if (i == 0) {

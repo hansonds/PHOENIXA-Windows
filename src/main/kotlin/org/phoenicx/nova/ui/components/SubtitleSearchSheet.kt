@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.components
 
+import org.phoenicx.nova.i18n.tr
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -33,20 +34,20 @@ fun SubtitleSearchSheet(
         results = null; message = null
         val (list, err) = RemoteSubs.search(itemId, l.first)
         results = list
-        message = err ?: if (list.isEmpty()) "No ${l.second} subtitles found. (Your server needs the OpenSubtitles plugin.)" else null
+        message = err ?: if (list.isEmpty()) tr("No {0} subtitles found. (Your server needs the OpenSubtitles plugin.)", org.phoenicx.nova.i18n.I18n.spoken(l.second)) else null
     }
 
     val l = lang
     when {
         busy -> OptionSheet(
-            "Adding subtitles…",
-            listOf(SheetOption(message ?: "Downloading to your server…", "This takes a few seconds", false)),
+            tr("Adding subtitles…"),
+            listOf(SheetOption(message ?: tr("Downloading to your server…"), tr("This takes a few seconds"), false)),
             onSelect = { }, onDismiss = { },
         )
 
         l == null -> OptionSheet(
-            "Find subtitles",
-            RemoteSubs.languages.map { SheetOption(it.second, "", false) },
+            tr("Find subtitles"),
+            RemoteSubs.languages.map { SheetOption(org.phoenicx.nova.i18n.I18n.spoken(it.second), "", false) },
             onSelect = { i -> lang = RemoteSubs.languages[i] },
             onDismiss = onDismiss,
         )
@@ -55,14 +56,14 @@ fun SubtitleSearchSheet(
             val list = results
             val opts = buildList {
                 when {
-                    list == null -> add(SheetOption("Searching…", "", false))
+                    list == null -> add(SheetOption(tr("Searching…"), "", false))
                     message != null -> add(SheetOption(message!!, "", false))
                     else -> list.forEach { add(SheetOption(it.name, it.detail, false)) }
                 }
-                add(SheetOption("Other language", "", false))
+                add(SheetOption(tr("Other language"), "", false))
             }
             OptionSheet(
-                "${l.second} subtitles",
+                tr("{0} subtitles", org.phoenicx.nova.i18n.I18n.spoken(l.second)),
                 opts,
                 onSelect = { i ->
                     if (i == opts.lastIndex) { lang = null; return@OptionSheet }

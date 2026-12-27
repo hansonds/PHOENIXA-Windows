@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.screens
 
+import org.phoenicx.nova.i18n.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -90,12 +91,12 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: (() -> Unit)? = null) {
             }
         }
         qcSecret = null; qcCode = null
-        error = "Quick Connect timed out"
+        error = tr("Quick Connect timed out")
     }
 
     fun signIn() {
         if (busy) return
-        if (server.isBlank()) { error = "Enter your server address first"; return }
+        if (server.isBlank()) { error = tr("Enter your server address first"); return }
         busy = true; error = null
         scope.launch {
             try {
@@ -104,7 +105,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: (() -> Unit)? = null) {
                 api.login(base, user.trim(), pass)
                 onLoggedIn()
             } catch (e: Exception) {
-                error = e.message ?: "Couldn't sign in"
+                error = e.message ?: tr("Couldn't sign in")
             } finally {
                 busy = false
             }
@@ -113,7 +114,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: (() -> Unit)? = null) {
 
     fun quickConnect() {
         if (busy) return
-        if (server.isBlank()) { error = "Enter your server address first"; return }
+        if (server.isBlank()) { error = tr("Enter your server address first"); return }
         busy = true; error = null
         scope.launch {
             try {
@@ -122,7 +123,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: (() -> Unit)? = null) {
                 qcCode = code; qcSecret = secret
             } catch (e: Exception) {
                 error = if ((e as? org.phoenicx.nova.data.ApiException)?.code in listOf(400, 401, 403))
-                    "Quick Connect is disabled on this server" else e.message
+                    tr("Quick Connect is disabled on this server") else e.message
             } finally {
                 busy = false
             }
@@ -140,7 +141,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: (() -> Unit)? = null) {
             )
             Spacer(Modifier.height(12.dp))
             Spacer(Modifier.height(12.dp))
-            Text("Your cinema, reimagined.", style = NovaType.Section.copy(fontWeight = FontWeight.Normal), color = Nova.TextDim)
+            Text(tr("Your cinema, reimagined."), style = NovaType.Section.copy(fontWeight = FontWeight.Normal), color = Nova.TextDim)
         }
 
         // Glass card
@@ -156,7 +157,7 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: (() -> Unit)? = null) {
         ) {
             if (qcCode != null) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    Text("QUICK CONNECT", style = NovaType.Caption, color = Nova.Cyan)
+                    Text(tr("QUICK CONNECT"), style = NovaType.Caption, color = Nova.Cyan)
                     Spacer(Modifier.height(18.dp))
                     Text(
                         qcCode!!.chunked(3).joinToString(" "),
@@ -165,27 +166,27 @@ fun LoginScreen(onLoggedIn: () -> Unit, onCancel: (() -> Unit)? = null) {
                     )
                     Spacer(Modifier.height(18.dp))
                     Text(
-                        "On your phone or computer, open Jellyfin → Profile → Quick Connect and enter this code.",
+                        tr("On your phone or computer, open Jellyfin → Profile → Quick Connect and enter this code."),
                         style = NovaType.Body, color = Nova.TextDim,
                     )
                     Spacer(Modifier.height(24.dp))
-                    NovaButton("Cancel") { qcCode = null; qcSecret = null }
+                    NovaButton(tr("Cancel")) { qcCode = null; qcSecret = null }
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Text(if (onCancel != null) "Add a profile" else "Sign in", style = NovaType.Title, color = Nova.Text)
-                    NovaTextField(server, { server = it }, "Server", icon = Icons.Outlined.Dns,
+                    Text(if (onCancel != null) tr("Add a profile") else tr("Sign in"), style = NovaType.Title, color = Nova.Text)
+                    NovaTextField(server, { server = it }, tr("Server"), icon = Icons.Outlined.Dns,
                         keyboardType = KeyboardType.Text, placeholder = "your-server.com", focusRequester = serverRequester)
-                    NovaTextField(user, { user = it }, "Username", icon = Icons.Outlined.Person)
-                    NovaTextField(pass, { pass = it }, "Password", password = true, icon = Icons.Outlined.Lock,
+                    NovaTextField(user, { user = it }, tr("Username"), icon = Icons.Outlined.Person)
+                    NovaTextField(pass, { pass = it }, tr("Password"), password = true, icon = Icons.Outlined.Lock,
                         imeAction = ImeAction.Done, onDone = { signIn() })
                     if (error != null) Text(error!!, style = NovaType.Label, color = Nova.Rose)
                     if (busy) Box(Modifier.fillMaxWidth().height(48.dp)) { NovaLoader() }
                     else Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        NovaButton("Sign In", Icons.AutoMirrored.Outlined.Login, primary = true) { signIn() }
-                        NovaButton("Quick Connect", Icons.Outlined.QrCode2) { quickConnect() }
+                        NovaButton(tr("Sign In"), Icons.AutoMirrored.Outlined.Login, primary = true) { signIn() }
+                        NovaButton(tr("Quick Connect"), Icons.Outlined.QrCode2) { quickConnect() }
                     }
-                    if (onCancel != null && !busy) NovaButton("Back to profiles") { onCancel() }
+                    if (onCancel != null && !busy) NovaButton(tr("Back to profiles")) { onCancel() }
                 }
             }
         }

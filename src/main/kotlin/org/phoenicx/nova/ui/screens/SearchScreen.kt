@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.screens
 
+import org.phoenicx.nova.i18n.tr
 import org.phoenicx.nova.ui.components.wrapRowFocus
 
 import androidx.compose.foundation.layout.Arrangement
@@ -87,7 +88,7 @@ fun SearchScreen(nav: Navigator) {
         ) {
             NovaTextField(
                 query, { query = it }, label = "",
-                placeholder = if (canListen) "Search or press the mic…" else "Search movies, shows, episodes…",
+                placeholder = if (canListen) tr("Search or press the mic…") else tr("Search movies, shows, episodes…"),
                 icon = Icons.Outlined.Search,
                 imeAction = ImeAction.Search,
                 focusRequester = fieldRequester,
@@ -104,8 +105,8 @@ fun SearchScreen(nav: Navigator) {
         }
         when {
             loading && results.isEmpty() -> org.phoenicx.nova.ui.components.SkeletonGrid()
-            query.trim().length >= 2 && results.isEmpty() && !loading -> CenterMessage("No results", "Try a different title")
-            results.isEmpty() -> CenterMessage("Find something to watch", "Start typing a title, actor or genre")
+            query.trim().length >= 2 && results.isEmpty() && !loading -> CenterMessage(tr("No results"), tr("Try a different title"))
+            results.isEmpty() -> CenterMessage(tr("Find something to watch"), tr("Start typing a title, actor or genre"))
             else -> LazyVerticalGrid(
                 state = grid,
                 columns = GridCells.Adaptive(UiScale.posterWidth.dp),

@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.components
 
+import org.phoenicx.nova.i18n.tr
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -116,10 +117,10 @@ fun TvReadMoreText(
                 val canScroll = st.scroll.maxValue > 0
                 Text(
                     when {
-                        st.open && canScroll -> "▲ ▼ scroll · OK to close"
-                        st.open -> "OK to close"
-                        focused -> "Press OK to read more"
-                        else -> "Read more"
+                        st.open && canScroll -> tr("▲ ▼ scroll · OK to close")
+                        st.open -> tr("OK to close")
+                        focused -> tr("Press OK to read more")
+                        else -> tr("Read more")
                     },
                     style = NovaType.Label, color = if (focused) Color.White else Color.White.copy(alpha = 0.6f),
                 )

@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.components
 
+import org.phoenicx.nova.i18n.tr
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -73,7 +74,7 @@ fun ExpandableText(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    Icons.Filled.KeyboardArrowDown, if (open) "Show less" else "Show more",
+                    Icons.Filled.KeyboardArrowDown, if (open) tr("Show less") else tr("Show more"),
                     tint = Nova.Text, modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = turn },
                 )
             }

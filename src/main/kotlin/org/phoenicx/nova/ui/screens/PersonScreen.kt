@@ -1,5 +1,6 @@
 package org.phoenicx.nova.ui.screens
 
+import org.phoenicx.nova.i18n.tr
 import org.phoenicx.nova.ui.components.tvReadMoreKeys
 import org.phoenicx.nova.ui.components.toggle
 import org.phoenicx.nova.ui.theme.Lay
@@ -82,7 +83,7 @@ private fun parseDate(s: String?): Calendar? {
     }.getOrNull()
 }
 
-private fun prettyDate(c: Calendar): String = SimpleDateFormat("d MMMM yyyy", Locale.ENGLISH).format(c.time)
+private fun prettyDate(c: Calendar): String = SimpleDateFormat(if (org.phoenicx.nova.i18n.I18n.code in setOf("zh", "ja")) "yyyy年M月d日" else "d MMMM yyyy", org.phoenicx.nova.i18n.I18n.locale).format(c.time)
 
 private fun ageBetween(birth: Calendar, end: Calendar): Int {
     var age = end.get(Calendar.YEAR) - birth.get(Calendar.YEAR)
@@ -111,7 +112,7 @@ fun PersonScreen(nav: Navigator, personId: String, name: String) {
                 person = p.await()
             }
         } catch (e: Exception) {
-            error = e.message ?: "Couldn't load"
+            error = e.message ?: tr("Couldn't load")
             works = emptyList()
         }
     }
@@ -121,7 +122,7 @@ fun PersonScreen(nav: Navigator, personId: String, name: String) {
 
     val list = works
     if (list == null) { NovaLoader(); return }
-    if (error != null && list.isEmpty()) { CenterMessage("Couldn't load $name", error); return }
+    if (error != null && list.isEmpty()) { CenterMessage(tr("Couldn't load {0}", name), error); return }
 
     val p = person
     val birth = parseDate(p?.premiereDate)
@@ -183,10 +184,10 @@ fun PersonScreen(nav: Navigator, personId: String, name: String) {
                 Text(p?.name ?: name, style = NovaType.Title.copy(fontSize = 24.sp), color = Nova.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(8.dp))
                 if (birth != null) {
-                    Text("Born ${prettyDate(birth)}", style = NovaType.Label, color = Nova.Text, maxLines = 1)
-                    if (death == null) Text("Age ${ageBetween(birth, Calendar.getInstance())}", style = NovaType.Label, color = Nova.Cyan, maxLines = 1)
+                    Text(tr("Born {0}", prettyDate(birth)), style = NovaType.Label, color = Nova.Text, maxLines = 1)
+                    if (death == null) Text(tr("Age {0}", ageBetween(birth, Calendar.getInstance())), style = NovaType.Label, color = Nova.Cyan, maxLines = 1)
                 }
-                if (death != null) Text("Died ${prettyDate(death)}" + (birth?.let { " · ${ageBetween(it, death)}" } ?: ""),
+                if (death != null) Text(tr("Died {0}", prettyDate(death)) + (birth?.let { " · ${ageBetween(it, death)}" } ?: ""),
                     style = NovaType.Label, color = Nova.Text, maxLines = 1)
                 p?.locations?.firstOrNull()?.let { place ->
                     Spacer(Modifier.height(4.dp))
@@ -200,7 +201,7 @@ fun PersonScreen(nav: Navigator, personId: String, name: String) {
         }
         }
         if (bio == null) {
-            Text("No biography available.", style = NovaType.Label, color = Nova.TextFaint)
+            Text(tr("No biography available."), style = NovaType.Label, color = Nova.TextFaint)
         } else {
             // Opens right here: OK unfolds it, ▲ ▼ scroll it, OK folds it again
             val st = bioSt
@@ -215,7 +216,7 @@ fun PersonScreen(nav: Navigator, personId: String, name: String) {
                         .border(1.dp, Color.White.copy(alpha = if (focused) 0.0f else 0.10f), RoundedCornerShape(18.dp))
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
-                    Text("BIOGRAPHY", style = NovaType.Caption, color = Nova.Cyan)
+                    Text(tr("BIOGRAPHY"), style = NovaType.Caption, color = Nova.Cyan)
                     Spacer(Modifier.height(6.dp))
                     org.phoenicx.nova.ui.components.TvReadMoreText(
                         st, bio, NovaType.Body.copy(fontSize = 14.sp, lineHeight = 21.sp), Color.White.copy(alpha = 0.90f),
@@ -246,7 +247,7 @@ fun PersonScreen(nav: Navigator, personId: String, name: String) {
                         .border(1.dp, Nova.Stroke, RoundedCornerShape(20.dp))
                         .padding(16.dp)
                 ) {
-                    Text("BIOGRAPHY", style = NovaType.Caption, color = Nova.Cyan)
+                    Text(tr("BIOGRAPHY"), style = NovaType.Caption, color = Nova.Cyan)
                     Spacer(Modifier.height(8.dp))
                     org.phoenicx.nova.ui.components.ExpandableText(
                         bio, NovaType.Body.copy(fontSize = 14.sp, lineHeight = 22.sp), Nova.TextDim, lines = 5,
@@ -255,18 +256,18 @@ fun PersonScreen(nav: Navigator, personId: String, name: String) {
             }
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
-                    SectionTitle("Movies & Shows · ${list.size}")
+                    SectionTitle(tr("Movies & Shows · {0}", list.size))
                     if (nMovies > 0 && nShows > 0) {
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterPill("All", list.size, filter == 0) { filter = 0 }
-                            FilterPill("Movies", nMovies, filter == 1) { filter = 1 }
-                            FilterPill("Shows", nShows, filter == 2) { filter = 2 }
+                            FilterPill(tr("All"), list.size, filter == 0) { filter = 0 }
+                            FilterPill(tr("Movies"), nMovies, filter == 1) { filter = 1 }
+                            FilterPill(tr("Shows"), nShows, filter == 2) { filter = 2 }
                         }
                     }
                     if (list.isEmpty()) {
                         Spacer(Modifier.height(16.dp))
-                        Text("Nothing on your server with this person yet.", style = NovaType.Body, color = Nova.TextDim)
+                        Text(tr("Nothing on your server with this person yet."), style = NovaType.Body, color = Nova.TextDim)
                     }
                 }
             }
@@ -286,13 +287,13 @@ fun PersonScreen(nav: Navigator, personId: String, name: String) {
 
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 56.dp)) {
-                SectionTitle("Movies & Shows")
+                SectionTitle(tr("Movies & Shows"))
                 Spacer(Modifier.weight(1f))
-                GlassChip("${list.size} title${if (list.size == 1) "" else "s"} on your server", accent = Nova.Violet)
+                GlassChip(tr("{0} titles on your server", list.size), accent = Nova.Violet)
             }
             if (list.isEmpty()) {
                 Spacer(Modifier.height(20.dp))
-                Text("Nothing on your server with this person yet.", style = NovaType.Body, color = Nova.TextDim)
+                Text(tr("Nothing on your server with this person yet."), style = NovaType.Body, color = Nova.TextDim)
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(UiScale.posterWidth.dp),
@@ -364,9 +365,9 @@ private fun PhoneHeader(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (birth != null) GlassChip("Born ${prettyDate(birth)}")
-                    if (birth != null && death == null) GlassChip("Age ${ageBetween(birth, Calendar.getInstance())}", accent = Nova.Cyan)
-                    if (death != null) GlassChip("Died ${prettyDate(death)}" + (birth?.let { " · ${ageBetween(it, death)}" } ?: ""))
+                    if (birth != null) GlassChip(tr("Born {0}", prettyDate(birth)))
+                    if (birth != null && death == null) GlassChip(tr("Age {0}", ageBetween(birth, Calendar.getInstance())), accent = Nova.Cyan)
+                    if (death != null) GlassChip(tr("Died {0}", prettyDate(death)) + (birth?.let { " · ${ageBetween(it, death)}" } ?: ""))
                 }
             }
             Spacer(Modifier.height(18.dp))
@@ -379,9 +380,9 @@ private fun PhoneHeader(
 @Composable
 private fun Stats(nMovies: Int, nShows: Int, span: String?, center: Boolean = false) {
     val cells = buildList {
-        if (nMovies > 0) add("$nMovies" to if (nMovies == 1) "Movie" else "Movies")
-        if (nShows > 0) add("$nShows" to if (nShows == 1) "Show" else "Shows")
-        if (span != null) add(span to "Years")
+        if (nMovies > 0) add("$nMovies" to if (nMovies == 1) tr("Movie") else tr("Movies"))
+        if (nShows > 0) add("$nShows" to if (nShows == 1) tr("Show") else tr("Shows"))
+        if (span != null) add(span to tr("Years"))
     }
     if (cells.isEmpty()) return
     Row(

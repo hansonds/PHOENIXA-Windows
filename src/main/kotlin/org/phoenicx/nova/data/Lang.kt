@@ -1,6 +1,8 @@
 package org.phoenicx.nova.data
 
+import org.phoenicx.nova.i18n.tr
 import org.phoenicx.nova.NovaApp
+import org.phoenicx.nova.i18n.I18n
 import java.util.Locale
 
 /** Turns language codes (tam, hi, eng, en-US…) into real names and remembers your language choices. */
@@ -55,6 +57,9 @@ object Lang {
 
     private val unknown = setOf("", "und", "unk", "mul", "zxx", "mis", "null", "none")
 
+    /** "German" → "de" */
+    fun codeOf(english: String): String? = names.entries.firstOrNull { it.value == english }?.key
+
     /** Readable language name, or null when the track has no language tag. */
     fun name(code: String?): String? {
         val c = code?.trim()?.lowercase() ?: return null
@@ -99,10 +104,10 @@ object Lang {
         // Track names that are a website or release group ad ("www.1TamilMV.de", "[t.me/...]") are dropped
         val title = s.title?.trim()?.takeIf { it.isNotEmpty() && !junkTitle.containsMatchIn(it) }
         val main = when {
-            title != null && lang != null && !title.contains(lang, true) -> "$lang · $title"
+            title != null && lang != null && !title.contains(lang, true) -> "${I18n.spoken(lang)} · $title"
             title != null -> title
-            lang != null -> lang
-            else -> "Unknown language"
+            lang != null -> I18n.spoken(lang)
+            else -> tr("Unknown language")
         }
         val detail = buildList {
             if (s.codec.isNotBlank()) add(codecName(s.codec))
@@ -115,9 +120,9 @@ object Lang {
                     else -> "${s.channels}ch"
                 }
             )
-            if (s.isForced) add("Forced")
-            if (s.isExternal) add("External file")
-            if (s.isDefault) add("Default")
+            if (s.isForced) add(tr("Forced"))
+            if (s.isExternal) add(tr("External file"))
+            if (s.isDefault) add(tr("Default"))
         }.joinToString(" · ")
         return main to detail
     }
