@@ -230,7 +230,9 @@ object SelfTest {
         // Keyboard: arrows move the highlight (and the page scrolls to it)
         mouseTo(0.98, 0.5)
         key(java.awt.event.KeyEvent.VK_DOWN); delay(600); key(java.awt.event.KeyEvent.VK_DOWN); delay(600)
+        val lit0 = org.phoenicx.nova.ui.components.InputMode.lit
         key(java.awt.event.KeyEvent.VK_RIGHT); delay(1200); shot("01d-home-keyboard")
+        ok("keyboard: arrows move the highlight", org.phoenicx.nova.ui.components.InputMode.let { it.lit != null && it.lit !== lit0 })
         key(java.awt.event.KeyEvent.VK_ESCAPE); delay(1500)
         page("02-libraries", Screen.Libraries)
         movieLib?.let { page("03-library-grid", Screen.Lib(it), 6000) }
@@ -392,19 +394,33 @@ object SelfTest {
         nav.reset(Screen.Home); delay(4000)
         ok("signed in again", app.api.isLoggedIn)
         // Last: a film is open and the window's ✕ is pressed. The next start checks what the server has
-        if (movie != null) {
-            PlayerActivity.start(null, movie.id, 0L)
+        // (not the film everyone picks: visitors of the demo server share this account and its places)
+        val last = movies.filter { it.runTimeTicks > 30 * 600_000_000L }.getOrNull(3) ?: movie
+        movie?.let { watching(it.id) }
+        if (last != null) {
+            PlayerActivity.start(null, last.id, 0L)
             var c: org.phoenicx.nova.player.PlayerController? = null
             repeat(60) { if (c?.isPlaying != true) { delay(500); c = PlayerHost.controllerForTest } }
-            c?.seekBy(movie.runTimeTicks / 10_000 * 6 / 10); delay(6500)
+            c?.seekBy(last.runTimeTicks / 10_000 * 6 / 10); delay(6500)
             val at = c?.position ?: 0L
-            java.io.File(System.getenv("PHX_LOG") + ".pos").writeText("${movie.id} $at")
+            java.io.File(System.getenv("PHX_LOG") + ".pos").writeText("${last.id} $at")
             log("closing with ✕ at $at ms")
         }
         log("DONE failures=$failures")
         delay(300)
         if (movie == null) kotlin.system.exitProcess(if (failures == 0) 0 else 3)
         PlayerHost.mainWindow?.let { w -> w.dispatchEvent(java.awt.event.WindowEvent(w, java.awt.event.WindowEvent.WINDOW_CLOSING)) }
+    }
+
+    /** Who is playing this title with this account, on any device */
+    private suspend fun watching(id: String) {
+        val api = NovaApp.instance.api
+        val a = runCatching { org.json.JSONArray(api.raw("GET", "/Sessions?controllableByUserId=${NovaApp.instance.prefs.userId}").second) }.getOrNull() ?: org.json.JSONArray()
+        val l = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.has("NowPlayingItem") }.map {
+            (if (it.optString("DeviceId") == NovaApp.instance.prefs.deviceId) "this PC" else "another device (${it.optString("Client")})") +
+                (if (it.optJSONObject("NowPlayingItem")?.optString("Id") == id) " THIS title" else " another title") + " at ${(it.optJSONObject("PlayState")?.optLong("PositionTicks") ?: 0) / 10_000}"
+        }
+        log("playing now with this account: ${l.ifEmpty { listOf("nobody") }}; place ${savedAt(id)} ms")
     }
 
     private suspend fun savedAt(id: String): Long = runCatching { NovaApp.instance.api.item(id).playbackPositionTicks / 10_000 }.getOrDefault(-1L)
@@ -416,6 +432,7 @@ object SelfTest {
         val (id, at) = java.io.File(System.getenv("PHX_POS")).readText().trim().split(" ")
         val now = savedAt(id)
         log("this PC noted ${org.phoenicx.nova.data.WatchPosition.lastMs(id)} ms, all sent: ${org.phoenicx.nova.data.WatchPosition.syncNow()}; server now ${savedAt(id)} ms")
+        watching(id)
         ok("closing the window saves the place", kotlin.math.abs(now - at.toLong()) < 3_000, "left at $at ms, server has $now ms")
         log("DONE failures=$failures")
         delay(500)

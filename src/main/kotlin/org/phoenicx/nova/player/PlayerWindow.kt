@@ -137,7 +137,9 @@ object PlayerHost {
             title = "PHOENIXA"
             defaultCloseOperation = javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE
         }
+        val arrows = org.phoenicx.nova.ui.components.ArrowKeys()
         d.setContent(
+            onKeyEvent = { arrows.handle(it) },
             onPreviewKeyEvent = { e ->
                 // Esc / Backspace / Alt+←: Back (closes a panel or the Watch together menu, hides the controls, then leaves)
                 val back = e.key == androidx.compose.ui.input.key.Key.Escape || e.key == androidx.compose.ui.input.key.Key.Backspace ||
@@ -149,6 +151,7 @@ object PlayerHost {
                 } else back || (keyHandler?.invoke(e) ?: false)
             },
         ) {
+            arrows.Here()
             CompositionLocalProvider(LocalWindowSizePx provides overlaySize) {
                 androidx.compose.runtime.LaunchedEffect(Unit) {
                     repeat(3) { androidx.compose.runtime.withFrameNanos { } }

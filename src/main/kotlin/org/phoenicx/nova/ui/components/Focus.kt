@@ -371,3 +371,28 @@ fun DesktopRow(state: androidx.compose.foundation.lazy.LazyListState, content: @
         Arrow(true, hover && state.canScrollForward)
     }
 }
+
+/**
+ * Arrow keys move the highlight. Android does this by itself, Compose on Windows doesn't (only Tab): an arrow that
+ * nothing on the page wanted comes here. One for each window, as each has its own highlight.
+ */
+class ArrowKeys {
+    private var focus: androidx.compose.ui.focus.FocusManager? = null
+
+    /** Inside the window's content */
+    @Composable
+    fun Here() { focus = androidx.compose.ui.platform.LocalFocusManager.current }
+
+    /** The window's onKeyEvent */
+    fun handle(e: androidx.compose.ui.input.key.KeyEvent): Boolean {
+        if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return false
+        val way = when (e.key) {
+            androidx.compose.ui.input.key.Key.DirectionUp -> androidx.compose.ui.focus.FocusDirection.Up
+            androidx.compose.ui.input.key.Key.DirectionDown -> androidx.compose.ui.focus.FocusDirection.Down
+            androidx.compose.ui.input.key.Key.DirectionLeft -> androidx.compose.ui.focus.FocusDirection.Left
+            androidx.compose.ui.input.key.Key.DirectionRight -> androidx.compose.ui.focus.FocusDirection.Right
+            else -> return false
+        }
+        return focus?.moveFocus(way) ?: false
+    }
+}

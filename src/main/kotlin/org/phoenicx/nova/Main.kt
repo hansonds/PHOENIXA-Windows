@@ -128,6 +128,7 @@ fun main() {
                 state.size.width.value.toInt(), state.size.height.value.toInt(), max,
             ).joinToString(",")
         }
+        val arrows = remember { org.phoenicx.nova.ui.components.ArrowKeys() }
         Window(
             onCloseRequest = {
                 saveBounds()
@@ -138,6 +139,7 @@ fun main() {
             },
             state = state,
             title = "PHOENIXA",
+            onKeyEvent = { arrows.handle(it) },
             onPreviewKeyEvent = { e ->
                 if (e.type == KeyEventType.KeyDown) when (e.key) {
                     Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.Tab -> InputMode.keyboard = true
@@ -192,6 +194,7 @@ fun main() {
                 org.phoenicx.nova.platform.WindowLook.pageColours(window, barColor.toArgb() and 0xFFFFFF, barText.toArgb() and 0xFFFFFF)
             }
             LaunchedEffect(Unit) { org.phoenicx.nova.platform.WindowLook.icons(window) }
+            arrows.Here()
             var sizePx by remember { mutableStateOf(IntSize.Zero) }
             Box(Modifier.fillMaxSize().onSizeChanged { sizePx = it; Lay.update(it.width, it.height) }) {
                 CompositionLocalProvider(LocalWindowSizePx provides sizePx) {

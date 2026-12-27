@@ -266,7 +266,7 @@ fun PlayerScreen(
                     val arrow = e.key == Key.DirectionUp || e.key == Key.DirectionDown || e.key == Key.DirectionLeft || e.key == Key.DirectionRight
                     if (overlay && (arrow || e.key == Key.Enter)) {
                         // (The highlight sits on the background: first onto the controls)
-                        if (rootFocused || !anyFocus) { refocus(); return@keys true }
+                        if (rootFocused || !anyFocus) { runCatching { playRequester.requestFocus() }; return@keys true }
                         return@keys false
                     }
                     if (e.key == Key.DirectionUp || e.key == Key.DirectionDown) { overlay = true; return@keys true }
