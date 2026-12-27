@@ -98,7 +98,7 @@ jobs:
       # ---------- Test: the packaged app (its own Java and libVLC) against a public Jellyfin demo server ----------
       - name: Self-test (sign in, every page, playback)
         continue-on-error: true
-        timeout-minutes: 18
+        timeout-minutes: 24
         shell: pwsh
         # Optional repository secrets to test against your own server (otherwise Jellyfin's public demo server)
         env:
@@ -116,7 +116,7 @@ jobs:
           $env:PHX_LOG = "$env:RUNNER_TEMP\selftest.txt"
           $env:PHX_CLIPS = "$env:RUNNER_TEMP\clips"
           $p = Start-Process -FilePath "$app\PHOENIXA.exe" -PassThru
-          if (-not $p.WaitForExit(840000)) { "Timed out"; $p.Kill() }
+          if (-not $p.WaitForExit(1200000)) { "Timed out"; $p.Kill() }
           "Exit code: " + $p.ExitCode
           if (Test-Path $env:PHX_LOG) { Get-Content $env:PHX_LOG } else { "No self-test log" }
           # Start again: did closing the window with a film open save the place?

@@ -378,6 +378,8 @@ object SelfTest {
         }
         shot("18-home-after-player")
         themeBars()
+        movie?.let { phoneRemote(nav, it.id, it.name) }
+        festivalsAndLanguages(nav)
         formats()
         // (a rarely watched one: other people use this demo account too)
         (movies.filter { it.runTimeTicks > 30 * 600_000_000L }.getOrNull(2) ?: movie)?.let { positions(it) }
@@ -776,5 +778,95 @@ object SelfTest {
         }
         mode("slow=0")
         nav.tab(Screen.Home); delay(2000)
+    }
+
+    /**
+     * This PC as a TV for the phone's remote: found and pressed exactly like the Android app does it (PhoneRemote.kt),
+     * through a real Jellyfin server.
+     */
+    private suspend fun phoneRemote(nav: Navigator, filmId: String, filmName: String) {
+        val app = NovaApp.instance; val api = app.api; val prefs = app.prefs
+        nav.reset(Screen.Home); delay(4000)
+        val me = prefs.userId.orEmpty()
+        var session = ""
+        for (n in 1..8) {
+            val (code, body) = runCatching { api.raw("GET", "/Sessions?controllableByUserId=$me&activeWithinSeconds=1800") }.getOrElse { -1 to "" }
+            val a = runCatching { org.json.JSONArray(body) }.getOrNull() ?: org.json.JSONArray()
+            val all = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { it.optString("DeviceId") == prefs.deviceId }
+            fun set(x: org.json.JSONArray?) = x?.let { b -> (0 until b.length()).map { b.optString(it) } }.orEmpty()
+            val s = all.firstOrNull { o ->
+                o.optString("UserId").replace("-", "").equals(me.replace("-", ""), true) && o.optString("Client") == "PHOENIXA" && o.optBoolean("SupportsRemoteControl") &&
+                    "MoveUp" in set(o.optJSONArray("SupportedCommands")) + set(o.optJSONObject("Capabilities")?.optJSONArray("SupportedCommands"))
+            }
+            if (s != null) { session = s.optString("Id"); log("remote: the phone would show \"${s.optString("DeviceName")}\" · buttons ${set(s.optJSONArray("SupportedCommands"))}"); break }
+            log("remote: not found yet ($code, ${all.map { "${it.optString("Client")} ${it.optBoolean("SupportsRemoteControl")}" }})"); delay(3000)
+        }
+        ok("the phone finds this PC as a TV", session.isNotEmpty())
+        if (session.isEmpty()) return
+        suspend fun send(path: String, body: org.json.JSONObject? = null) { val c = runCatching { api.raw("POST", path, body).first }.getOrDefault(-1); if (c !in 200..299) log("remote: $path → $c"); delay(1100) }
+        suspend fun press(c: String) = send("/Sessions/$session/Command/$c")
+        suspend fun play(c: String) = send("/Sessions/$session/Playing/$c")
+        // Another program has the keyboard, as when the PC is used from the sofa
+        val other = java.awt.Frame("other").apply { setBounds(0, 0, 220, 120); isVisible = true; toFront(); requestFocus() }
+        delay(800)
+        press("MoveDown"); press("MoveRight")
+        ok("remote: arrows highlight tiles", org.phoenicx.nova.ui.components.InputMode.keyboard)
+        shot("R1-remote-home", screenRect())
+        press("GoToSearch"); ok("remote: search", nav.current == Screen.Search, nav.current.toString())
+        send("/Sessions/$session/Command", org.json.JSONObject().put("Name", "SendString").put("Arguments", org.json.JSONObject().put("String", filmName.take(5)))); delay(2500)
+        ok("remote: typed on the phone", nav.current == Screen.Search && nav.searchQuery == filmName.take(5), nav.searchQuery); shot("R2-remote-search", screenRect())
+        press("Back"); ok("remote: back", nav.current != Screen.Search, nav.current.toString())
+        press("GoHome"); ok("remote: home", nav.current == Screen.Home)
+        press("Back"); ok("remote: back on the first page stays", nav.current == Screen.Home)
+        send("/Sessions/$session/Command", org.json.JSONObject().put("Name", "DisplayContent").put("Arguments", org.json.JSONObject().put("ItemId", filmId).put("ItemName", filmName).put("ItemType", "Movie"))); delay(3500)
+        ok("remote: opens a title", (nav.current as? Screen.Detail)?.itemId == filmId, nav.current.toString())
+        press("Select")
+        var c: org.phoenicx.nova.player.PlayerController? = null
+        repeat(50) { if (c?.isPlaying != true || (c?.position ?: 0) <= 0) { delay(500); c = PlayerHost.controllerForTest } }
+        ok("remote: OK plays it", c?.isPlaying == true, "pos ${c?.position}")
+        c?.let { pc ->
+            delay(4500)   // (the controls have gone)
+            val a = pc.position; press("MoveRight"); delay(500); ok("remote: → jumps ahead", pc.position > a + 8_000, "$a → ${pc.position}")
+            press("Select"); ok("remote: OK pauses", !pc.playWhenReady)
+            press("MoveUp"); press("MoveRight"); shot("R3-remote-player", screenRect())
+            play("PlayPause"); ok("remote: ▶/❚❚", pc.playWhenReady)
+            val b = pc.position; play("Rewind"); delay(600); ok("remote: rewind", pc.position < b, "$b → ${pc.position}")
+            val v = pc.volume; press("VolumeDown"); press("VolumeUp"); ok("remote: volume keys leave the film's own volume", pc.volume == v)
+            press("GoHome"); delay(1500); ok("remote: home leaves the film", !PlayerHost.isOpen && nav.current == Screen.Home)
+        }
+        other.dispose(); delay(500)
+    }
+
+    private suspend fun festivalsAndLanguages(nav: Navigator) {
+        val prefs = NovaApp.instance.prefs
+        val i18n = org.phoenicx.nova.i18n.I18n; val season = org.phoenicx.nova.season.Season
+        log("country ${org.phoenicx.nova.platform.WindowsRegion.country} · region ${season.here} · Windows language ${i18n.deviceLanguages} → ${i18n.system()}")
+        // Every scene is drawn; all on one sheet
+        val fests = org.phoenicx.nova.season.Fest.entries; val bad = mutableListOf<String>()
+        val w = 320; val h = 180; val cols = 7
+        val sheet = java.awt.image.BufferedImage(w * cols, h * ((fests.size + cols - 1) / cols), java.awt.image.BufferedImage.TYPE_INT_RGB)
+        fests.forEachIndexed { i, f ->
+            runCatching {
+                val b = org.jetbrains.skia.Surface.makeRasterN32Premul(w * 3, h * 3)
+                org.phoenicx.nova.season.SeasonArt(season.scene(f), 1f, false, false).draw(org.phoenicx.nova.platform.gfx.Canvas(b.canvas), w * 3f, h * 3f, 4.4f)
+                val img = javax.imageio.ImageIO.read(java.io.ByteArrayInputStream(b.makeImageSnapshot().encodeToData()!!.bytes))
+                sheet.createGraphics().apply { color = java.awt.Color(20, 24, 40); fillRect(i % cols * w, i / cols * h, w, h); drawImage(img, i % cols * w, i / cols * h, w, h, null); color = java.awt.Color.WHITE; drawString("${f.name}  ${season.dates(f)}", i % cols * w + 6, i / cols * h + h - 8) }
+                if ((0 until w * 3 step 5).none { x -> (0 until h * 3 step 5).any { y -> img.getRGB(x, y) ushr 24 > 60 } }) bad += "${f.name} empty"
+            }.onFailure { bad += "${f.name}: $it" }
+        }
+        ok("festival scenes", bad.isEmpty() && fests.size > 40, "${fests.size} festivals ${bad.take(5)}")
+        shotOf("F0-festivals", sheet)
+        ok("festival dates", season.dates(org.phoenicx.nova.season.Fest.Christmas).isNotBlank() && fests.none { season.next(it) == null }, season.dates(org.phoenicx.nova.season.Fest.Onam))
+        // The whole app in another language, at once
+        val miss = i18n.languages.filter { it.code != "en" }.filter { i18n.text(it.code, "Settings") == "Settings" && i18n.text(it.code, "Search") == "Search" }
+        ok("14 languages", i18n.languages.size == 14 && miss.isEmpty(), miss.joinToString { it.code })
+        nav.reset(Screen.Home); delay(2500)
+        i18n.choose("ml"); season.choose(org.phoenicx.nova.season.Region.Kerala)
+        season.startTrial(org.phoenicx.nova.season.Fest.Onam, nav); delay(3500); shot("F1-home-onam-malayalam")
+        season.endTrial(nav); delay(2000); ok("after the preview: back on the list", nav.current == Screen.Seasons); shot("F2-festival-list")
+        nav.tab(Screen.Settings); delay(2500); shot("F3-settings-malayalam")
+        i18n.choose("de"); delay(1500); shot("F4-settings-german")
+        i18n.choose("ar"); nav.reset(Screen.Home); delay(3000); shot("F5-home-arabic")
+        i18n.choose("en"); season.choose(null); prefs.language = ""; nav.reset(Screen.Home); delay(1500)
     }
 }
