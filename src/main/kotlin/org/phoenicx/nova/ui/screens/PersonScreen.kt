@@ -111,6 +111,7 @@ fun PersonScreen(nav: Navigator, personId: String, name: String) {
                 works = w.await()
                 person = p.await()
             }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
         } catch (e: Exception) {
             error = e.message ?: tr("Couldn't load")
             works = emptyList()

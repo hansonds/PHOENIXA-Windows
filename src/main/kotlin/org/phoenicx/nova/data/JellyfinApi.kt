@@ -668,7 +668,7 @@ class JellyfinApi(private val prefs: Prefs) {
     suspend fun reportLive(what: String, id: String, s: LiveStream, paused: Boolean = false) = runCatching {
         call("POST", "/Sessions/Playing$what", JSONObject().put("ItemId", id).put("MediaSourceId", s.mediaSourceId).put("PlaySessionId", s.playSessionId ?: JSONObject.NULL)
             .put("LiveStreamId", s.liveStreamId ?: JSONObject.NULL).put("CanSeek", false).put("IsPaused", paused).put("PlayMethod", "DirectStream"))
-        if (what == "/Stopped" && s.liveStreamId != null) call("POST", "/LiveStreams/Close?liveStreamId=" + java.net.URLEncoder.encode(s.liveStreamId, "UTF-8"))
+        // ("/Stopped" closes the channel's stream too. Closing it once more would take it away from others who watch it)
     }
 
     private fun progressBody(itemId: String, src: PlaybackSource, ticks: Long?, paused: Boolean) = JSONObject()

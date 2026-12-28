@@ -724,7 +724,7 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     fun seekBy(ms: Long) {
         val nowMs = System.currentTimeMillis()
         val from = where()
-        val target = (from + ms).coerceIn(0, if (duration > 0) duration - 1000 else Long.MAX_VALUE)
+        val target = (from + ms).coerceIn(0, if (duration > 0) (duration - 1000).coerceAtLeast(0) else Long.MAX_VALUE)
         val more = nowMs - lastSeekAt < 900
         seekBurst = if (nowMs - lastSeekAt < 900 && seekBurst != 0L && (seekBurst > 0) == (ms > 0)) seekBurst + ms else ms
         lastSeekAt = nowMs
@@ -800,7 +800,8 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
      * so list every track the file has; picking one asks the server again from the same spot.
      */
     private fun transcodeTracks(type: Int, src: PlaybackSource): List<TrackOption> {
-        val kind = if (type == TRACK_AUDIO) tr("Audio") else tr("Subtitle")
+        // (The server's own words, not to be translated)
+        val kind = if (type == TRACK_AUDIO) "Audio" else "Subtitle"
         val streams = src.streams.filter { it.type == kind }
         val cur = selection
         val chosen: Int = if (type == TRACK_AUDIO) {

@@ -117,13 +117,13 @@ class LivePlayer(val channels: List<Channel>, start: Int) {
         if (channels.isEmpty()) return
         index = ((to % channels.size) + channels.size) % channels.size
         LiveTv.playingIndex = index
-        patient = false
+        patient = false; reopened = false
         stopNow()
         paused = false; started = false; trouble = null; reconnecting = false; buffering = true; facts = emptyList()
         beginJob = scope.launch { delay(350); play() }
     }
     fun step(by: Int) { if (channels.size > 1) go(index + by) }
-    fun retry() { patient = true; play() }
+    fun retry() { patient = true; reopened = false; play() }
 
     private fun stopNow() {
         beginJob?.cancel(); againJob?.cancel(); checkJob?.cancel()
@@ -169,7 +169,12 @@ class LivePlayer(val channels: List<Channel>, start: Int) {
         opening = scope.launch {
             try {
                 val profile = withContext(Dispatchers.IO) { DeviceProfile.get() }
-                val s = api.openChannel(id, profile)
+                val me = coroutineContext[Job]
+                // Left while the server is still tuning in: it's told as soon as it has the channel, or it would keep it
+                val s = withContext(kotlinx.coroutines.NonCancellable) {
+                    api.openChannel(id, profile).also { if (me?.isActive == false) api.reportLive("/Stopped", id, it) }
+                }
+                if (me?.isActive == false) throw kotlinx.coroutines.CancellationException()
                 held = id to s
                 ways = ArrayDeque<Way>().apply { add(Way(s.url)) }
                 next()
@@ -251,7 +256,7 @@ class LivePlayer(val channels: List<Channel>, start: Int) {
         if (moved != lastMoved) {
             if (lastMoved >= 0 && moved > lastMoved && (pictures > 0 || (!video && sound > 0) || t - openedAt > 6_000 && sound > 0)) {
                 if (!hasPlayed) { hasPlayed = true; tracks() }
-                started = true; reconnects = 0; reconnecting = false; buffering = false
+                started = true; reconnects = 0; reconnecting = false; buffering = false; reopened = false
             }
             lastMoved = moved; movedAt = t
         }
@@ -305,7 +310,12 @@ class LivePlayer(val channels: List<Channel>, start: Int) {
 
     private fun nextOr(slow: Boolean) { if (ways.isNotEmpty()) next() else giveUp(slow) }
 
+    /** The server's own channel was opened a second time already */
+    private var reopened = false
+
     private fun giveUp(slow: Boolean) {
+        // The server ended its stream meanwhile (restarted, or somebody stopped it): asked once for a new one
+        if (channel.itemId != null && !reopened) { reopened = true; play(); return }
         way = null; round++
         againJob?.cancel()
         cmd { it.controls().stop() }

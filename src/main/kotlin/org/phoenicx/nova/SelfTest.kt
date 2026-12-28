@@ -629,7 +629,7 @@ object SelfTest {
         ok("live: the server's channel plays", until(25) { host.liveForTest?.started == true }, "${host.liveForTest?.trouble?.detail}")
         host.close(); delay(2500)
         val calls = runCatching { org.json.JSONObject(NovaApp.instance.api.raw("GET", "/__log").second).optJSONArray("log").toString() }.getOrDefault("")
-        ok("live: the server's channel is let go", "LiveStreams/Close" in calls)
+        ok("live: the server's channel is let go", "Sessions/Playing/Stopped" in calls && "LiveStreams/Close" !in calls)
         // A film right after a channel, with black bars in its file
         PlayerActivity.start(null, "film4", 0L); until(20) { host.controllerForTest?.isPlaying == true }
         val c = host.controllerForTest

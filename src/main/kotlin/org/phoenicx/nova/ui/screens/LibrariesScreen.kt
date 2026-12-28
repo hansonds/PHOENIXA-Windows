@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.CollectionsBookmark
-import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.VideoLibrary
@@ -78,10 +77,6 @@ fun LibrariesScreen(nav: Navigator) {
             verticalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier.fillMaxSize().wrapRowFocus(),
         ) {
-            // Phones: here (TVs have it in the menu at the top)
-            if (Lay.phone && org.phoenicx.nova.live.LiveTv.source != null) item(key = "live") {
-                Tile(tr("Live TV"), null, Icons.Outlined.LiveTv, null, {}) { nav.push(Screen.LiveTv) }
-            }
             item(key = "fav") {
                 Tile(tr("Favorites"), null, Icons.Filled.Favorite, gf.req(0), { gf.focused(0) }) { nav.push(Screen.Favorites) }
             }

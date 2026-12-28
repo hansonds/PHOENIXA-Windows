@@ -70,6 +70,14 @@ object LiveTv {
         if (shownId != source?.key) { groups = null; error = null; shownId = null }
     }
 
+    /** Signed out or removed here: nothing the server gave them stays on this device */
+    fun forget(profile: String) {
+        val o = runCatching { JSONObject(sp.getString("srv_$profile", null) ?: "{}") }.getOrDefault(JSONObject())
+        sharedFrom(o.optJSONArray("playlists"), profile).forEach { file(it.key).delete() }
+        file("jf|$profile").delete()
+        sp.edit().remove("srv_$profile").apply()
+    }
+
     private fun sharedFrom(a: JSONArray?, profile: String?): List<LiveSource> = if (a == null) emptyList() else (0 until a.length()).mapNotNull { a.optJSONObject(it) }
         .filter { it.optString("id").isNotBlank() }
         .map { LiveSource("sh|$profile|" + it.optString("id"), it.optString("name").ifBlank { tr("Live TV") }, LiveSource.Kind.Shared, it.optString("id")) }
@@ -93,6 +101,8 @@ object LiveTv {
         val tv: Boolean? = when (b?.first) { 200 -> runCatching { JSONObject(b.second).optInt("TotalRecordCount") > 0 }.getOrNull(); 401, 403, 404 -> false; else -> null }
         val next = FromServer(profile, if (list != null) sharedFrom(list, profile) else fromServer.shared, tv ?: fromServer.tv)
         if (next == fromServer) return
+        // Playlists taken away or changed: their saved channels go too
+        (fromServer.shared - next.shared.toSet()).filter { o -> next.shared.none { it.key == o.key } }.forEach { file(it.key).delete() }
         fromServer = next
         sp.edit().putString("srv_$profile", JSONObject().put("tv", next.tv).put("playlists", JSONArray().apply {
             next.shared.forEach { put(JSONObject().put("id", it.url).put("name", it.name)) }

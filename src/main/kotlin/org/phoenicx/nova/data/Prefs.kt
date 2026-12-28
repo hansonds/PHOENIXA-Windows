@@ -130,11 +130,6 @@ class Prefs {
         get() = sp.getInt("cardSize", 1)
         set(v) = sp.edit().putInt("cardSize", v).apply()
 
-    /** Player picture size: 0 = Fit, 1 = Zoom, 2 = Stretch */
-    var videoFit: Int
-        get() = sp.getInt("videoFit", 0)
-        set(v) = sp.edit().putInt("videoFit", v).apply()
-
     /** Windows: size of everything on screen, 0 = Smaller, 1 = Normal, 2 = Bigger */
     var interfaceSize: Int
         get() = sp.getInt("interfaceSize", 1)
@@ -240,6 +235,7 @@ class Prefs {
 
     fun removeProfile(p: Profile) {
         saveProfiles(profiles.filterNot { it.key == p.key })
+        org.phoenicx.nova.live.LiveTv.forget(p.key)
         if (activeKey == p.key) signOut()
     }
 
