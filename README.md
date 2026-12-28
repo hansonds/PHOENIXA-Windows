@@ -23,15 +23,14 @@ Download from **[Releases → latest](https://github.com/hansonds/PHOENIXA-Windo
 
 | File | What it is |
 |---|---|
-| **PHOENIXA-Windows-Setup.exe** | The installer (recommended). Installs for you only (no admin rights needed) and adds PHOENIXA to the Start menu and the desktop. |
-| **PHOENIXA-Windows.msi** | The same, as an MSI package. |
+| **PHOENIXA-Windows-Setup.exe** | The installer (recommended). No admin rights needed; choose the folder (any drive) and whether you want a desktop icon. |
 | **PHOENIXA-Windows-portable.zip** | No installation: unzip anywhere and run `PHOENIXA.exe`. |
 
 Everything is included: the player (libVLC, the engine of VLC) and Java come inside PHOENIXA, so nothing else has to be installed.
 
 > The first time, Windows may say **"Windows protected your PC"** because the app isn't signed yet: click **More info → Run anyway**.
 
-To update, install the new version over the old one: your sign-ins and settings are kept.
+To update, run the new installer: it closes PHOENIXA, removes the older version by itself and keeps your sign-ins, settings and downloads. To remove PHOENIXA: Windows Settings → Apps; it asks whether your data should go too.
 
 ---
 
@@ -52,6 +51,14 @@ Everything the Android app has, the Windows way:
 - Collections, Favorites (All / Movies / Shows / Episodes) and Search (**Ctrl+F** from anywhere; the mic button starts Windows voice typing).
 - Title pages with logo, details, genres, tagline, story, "Ends at", **Version / Audio / Subtitles** pickers, quality badges (4K, HDR10, HDR10+, Dolby Vision, HLG, Atmos, TrueHD, DTS, 5.1 / 7.1), seasons and episodes, Cast & Crew with **actor pages**, Watched, Favourite, More Like This and **Extras** (trailers, behind the scenes…). **Trailer** opens the online trailer in your browser when the server has none.
 - A round **Back** button on pages without the top bar; **Esc**, **Alt+←** and the mouse's back button work everywhere.
+
+### Live TV
+- **Your own M3U playlists** (**Settings → IPTV M3U**), playlists the server owner shares through Torvia, and the server's own Live TV. **Live TV** appears in the menu once there are channels, in the playlist's own order, with logos.
+- In the player: **▲ ▼** or Page up / down for the channel before / after, **◀** or a right-click for the channel list, sound, subtitles, screen size and stream info. A stream that drops is opened again by itself. Old MPEG-2 channels play too.
+- A playlist on your phone can be sent to the PC with **Send to TV**. PHOENIXA comes with no playlist and no channels; use only playlists you're entitled to use.
+
+### Your phone as the remote
+- With the same profile on both, the PC is a TV for the Android app: **Use as remote**, **Play on TV** and **Continue on TV** work with it.
 
 ### Player
 - **libVLC** (the engine of VLC) plays your files **exactly as they are (direct play)**: H.264, HEVC 10-bit, AV1, VP9, HDR10 / HDR10+ / HLG (Dolby Vision through its HDR10 part), **DTS / DTS-HD, TrueHD, E-AC3**, PGS and ASS subtitles, using your graphics card to decode.
@@ -111,7 +118,7 @@ For anything else, email **hanson.in@outlook.com**.
 
 ## 🛠 Build from source
 
-Every push builds PHOENIXA with GitHub Actions on Windows (installer, MSI and portable zip), tests it, and publishes it to **Releases → latest**.
+Every push builds PHOENIXA with GitHub Actions on Windows (installer and portable zip), tests it, and publishes it to **Releases → latest**.
 
 The test starts the packaged app, signs in, opens every page, plays a film with the real player (seek, pause, panels, full screen) and starts and leaves a watch party. It uses Jellyfin's public demo server, or your own server when the repository has the secrets `PHX_SERVER`, `PHX_USER` and `PHX_PASS`.
 
@@ -119,7 +126,7 @@ Locally you need JDK 17+ and Gradle 8.14; put libVLC (`libvlc.dll`, `libvlccore.
 
 ```bash
 gradle run                 # start PHOENIXA
-gradle packageExe          # build the installer
+gradle createDistributable # build the app; then the installer with Inno Setup: iscc installer\PHOENIXA.iss
 ```
 
 **Tech stack:** Kotlin · Compose Multiplatform for Desktop · libVLC (vlcj) · Coil · OkHttp

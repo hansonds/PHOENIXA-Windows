@@ -1,5 +1,3 @@
-import org.jetbrains.compose.desktop.application.dsl.TargetFormat
-
 plugins {
     kotlin("jvm") version "2.1.21"
     id("org.jetbrains.kotlin.plugin.compose") version "2.1.21"
@@ -81,7 +79,6 @@ compose.desktop {
         mainClass = "org.phoenicx.nova.MainKt"
         jvmArgs += listOf("-Xmx1536m", "-Dsun.java2d.uiScale.enabled=true", "-Dfile.encoding=UTF-8")
         nativeDistributions {
-            targetFormats(TargetFormat.Msi, TargetFormat.Exe)
             packageName = "PHOENIXA"
             packageVersion = appVersion
             description = "PHOENIXA - a cinematic Jellyfin client"
@@ -92,13 +89,7 @@ compose.desktop {
             modules("java.net.http", "java.sql", "jdk.unsupported", "java.naming", "jdk.crypto.ec", "java.management", "jdk.localedata")
             windows {
                 iconFile.set(project.file("src/main/resources/icons/phoenixa.ico"))
-                menuGroup = "PHOENIXA"
-                shortcut = true
-                menu = true
-                // Always into your own AppData folder on C: (installing for one user on another drive makes Windows Installer fail with "Could not set file security… Error 5")
-                dirChooser = false
-                perUserInstall = true
-                upgradeUuid = "6f2b3d0e-8a1c-4c5e-9b7a-2d4f1e8c7a90"
+                // (The installer is made with Inno Setup: installer/PHOENIXA.iss)
             }
         }
         buildTypes.release.proguard { isEnabled.set(false) }

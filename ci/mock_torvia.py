@@ -16,6 +16,7 @@ CONFIG = {
     "AllowAllUsers": False, "AllowedUserIds": ["fedcba9876543210fedcba9876543210"], "Tags": "movies,tv-shows,cinema",
     "MovieTag": "movies", "TvTag": "tv-shows", "DailyLimitPerUser": 10, "ShowCam": True, "ReturnStreamLink": True, "AllowOwnTorrents": True,
 }
+CONFIG.update(LivePlaylists=[{"Name": "Malayalam TV", "Url": "http://127.0.0.1:8097/list.m3u", "Enabled": True}], LiveAllowAllUsers=False, LiveAllowedUserIds=[UID])
 LOG = []
 MESSAGES = [{"id": "m1", "title": "Server restart", "body": "Server restart tonight at 11", "sentAt": "2026-12-20T17:30:00Z", "userIds": []}]
 USERS = [
@@ -50,6 +51,7 @@ LIBS[1]["LibraryOptions"].update(PreferredMetadataLanguage="", MetadataCountryCo
 
 # ---------- A film with two sounds and three subtitles, one whose length the server doesn't know, and a new episode ----------
 FILM = os.environ.get("PHX_FILM", "")
+FILES = {"film4": os.environ.get("PHX_BARS", ""), "ch1": os.environ.get("PHX_TS", "")}
 MODE = {"down": False, "old": False, "new": False, "slow": False}
 STATE = {}   # what the server saved per title
 def state(i): return STATE.setdefault(i, {"PlaybackPositionTicks": 0, "Played": False})
@@ -58,9 +60,9 @@ STREAMS = [st("Video", 0, None, "h264", Width=1280, Height=720, RealFrameRate=24
            st("Subtitle", 3, "eng", "subrip"), st("Subtitle", 4, "ger", "subrip"), st("Subtitle", 5, "mal", "subrip", IsExternal=True), st("Subtitle", 6, "fre", "pgssub", IsTextSubtitleStream=False, IsExternal=True)]
 WORDS = {3: "English line", 4: "Deutsche Zeile", 5: "\u0d2e\u0d32\u0d2f\u0d3e\u0d33\u0d02 \u0d35\u0d30\u0d3f"}
 def source(i): return {"Id": i, "Name": "Killer (2026) [tmdbid-1] - 1080p 8bit H.264 WEB-DL Hin+Mal+Kan", "Container": "mkv", "SupportsDirectPlay": True, "SupportsDirectStream": True,
-                       "MediaStreams": [] if i == "film3" else STREAMS, "DefaultAudioStreamIndex": 1}
+                       "MediaStreams": [] if i in ("film3", "film4") else STREAMS, "DefaultAudioStreamIndex": 1}
 def title(i):
-    o = {"Id": i, "Name": {"film1": "The Film", "film2": "Unknown Length", "film3": "Never Played"}.get(i, i), "Type": "Movie", "ProductionYear": 2026, "UserData": state(i), "MediaSources": [source(i)],
+    o = {"Id": i, "Name": {"film1": "The Film", "film2": "Unknown Length", "film3": "Never Played", "film4": "Black Bars"}.get(i, i), "Type": "Movie", "ProductionYear": 2026, "UserData": state(i), "MediaSources": [source(i)],
          "MediaStreams": source(i)["MediaStreams"], "Overview": "A test film."}
     if i != "film2": o["RunTimeTicks"] = 1200000000
     return o
@@ -200,21 +202,29 @@ class H(BaseHTTPRequestHandler):
         if g:
             data = vtt(int(g.group(2))).encode()
             self.send_response(200); self.send_header("Content-Type", "text/vtt"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return True
-        if re.match(r"^/Videos/film\d/stream", p):
+        if re.match(r"^/Videos/(film\d|ch1)/stream", p):
             if MODE["slow"]: time.sleep(0.8)   # a far-away server on a slow line
-            size = os.path.getsize(FILM); r = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
+            path = FILES.get(p.split("/")[2]) or FILM
+            size = os.path.getsize(path); r = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range") or "")
             a = int(r.group(1)) if r else 0; e = int(r.group(2)) if r and r.group(2) else size - 1
             self.send_response(206 if r else 200); self.send_header("Content-Type", "video/x-matroska"); self.send_header("Accept-Ranges", "bytes"); self.send_header("Content-Length", str(e - a + 1))
             if r: self.send_header("Content-Range", "bytes %d-%d/%d" % (a, e, size))
             self.end_headers()
             try:
-                with open(FILM, "rb") as f:
+                with open(path, "rb") as f:
                     f.seek(a); left = e - a + 1
                     while left > 0:
                         d = f.read(min(65536, left)); left -= len(d); self.wfile.write(d)
                         if MODE["slow"]: time.sleep(65536 / (size / 120 * 1.6))
             except OSError: self.close_connection = True
             return True
+        if p == "/TorviaLive/Playlists": return ok(200, {"playlists": [{"id": "1", "name": "Malayalam TV"}]})
+        if p == "/TorviaLive/Playlists/1/m3u":
+            data = open(os.path.join(os.path.dirname(FILES["ch1"]), "list.m3u"), "rb").read()
+            self.send_response(200); self.send_header("Content-Type", "audio/x-mpegurl"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return True
+        if p == "/TorviaLive/Admin/Check": return ok(200, {"ok": True, "channels": 5} if "8097" in b.get("url", "") else {"ok": False, "error": "There is no file at that link"})
+        if p == "/LiveTv/Channels": return ok(200, {"Items": [{"Id": "ch1", "Name": "Tuner One", "ChannelNumber": "101", "Type": "TvChannel", "ChannelType": "TV", "CurrentProgram": {"Name": "News at nine"}, "UserData": {"IsFavorite": True}}], "TotalRecordCount": 1})
+        if p == "/Items/ch1/PlaybackInfo": return ok(200, {"MediaSources": [{"Id": "ch1", "LiveStreamId": "L1"}], "PlaySessionId": "s9"})
         if p == "/Items/Latest":
             if q.get("ParentId", "").startswith("aaaa"): return ok(200, ([title("film3")] if MODE["new"] else []) + [title("film1"), title("film2")])
             return ok(200, [EPISODE])

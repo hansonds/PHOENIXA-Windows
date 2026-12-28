@@ -543,12 +543,12 @@ object SelfTest {
         org.phoenicx.nova.ui.screens.DashMemory.tab = 14
         nav.push(Screen.Dashboard)
         delay(7000)
-        val names = listOf("overview", "library-playback", "search-add", "notifications", "version")
+        val names = listOf("overview", "library-playback", "search-add", "notifications", "live-tv", "version")
         names.forEachIndexed { i, n ->
             org.phoenicx.nova.ui.screens.DashMemory.torviaPart = i
             delay(3500)
             shot("T$i-$n")
-            if (i in 0..3) {
+            if (i in 0..4) {
                 mouseTo(0.6, 0.6); delay(200)
                 repeat(3) { k ->
                     robot.mouseWheel(12); delay(1500)
@@ -579,10 +579,73 @@ object SelfTest {
         )
         dashboard(app)
         newInAndroid(nav)
+        liveTv(nav)
         log("server calls: " + (log?.optJSONArray("log")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.contains("Torvia") || it.contains("TorBox") || it.contains("Plugins") }.distinct().joinToString(", ") } ?: "?"))
         log("DONE failures=$failures")
         delay(1000)
         kotlin.system.exitProcess(if (failures == 0) 0 else 3)
+    }
+
+    /** Live TV (own playlist, Torvia's, the server's), a film with black bars of its own, and jumps from the phone */
+    private suspend fun liveTv(nav: Navigator) {
+        val tv = org.phoenicx.nova.live.LiveTv; val host = PlayerHost
+        nav.reset(Screen.Home); delay(2000); tv.askServer(); delay(1500)
+        ok("live: playlists from the server", tv.shared.size == 1 && tv.sources.size == 2, tv.sources.joinToString { "${it.name} (${it.kind})" })
+        ok("live: wrong links are refused", tv.add("not a link", "") != null && tv.add("http://127.0.0.1:8097/nothing.m3u", "") != null, "${tv.add("http://127.0.0.1:8097/nothing.m3u", "")}")
+        val e = tv.add("http://127.0.0.1:8097/list.m3u", "My list")
+        ok("live: own playlist", e == null && tv.groups?.map { it.name } == listOf("Malayalam", "Sports", "Other"), "$e ${tv.groups?.map { "${it.name} ${it.channels.size}" }}")
+        nav.push(Screen.Playlists); delay(1800); shot("V0-playlists")
+        nav.tab(Screen.LiveTv); delay(2500); shot("V1-live-tv")
+        nav.push(Screen.LiveGroup("Malayalam")); delay(2500); shot("V2-live-group")
+        val list = tv.groups?.firstOrNull { it.name == "Malayalam" }?.channels.orEmpty()
+        suspend fun until(sec: Int, c: () -> Boolean): Boolean { repeat(sec * 4) { if (c()) return true; delay(250) }; return c() }
+        host.openLive(list, 0)
+        until(5) { host.liveForTest != null }
+        val p = host.liveForTest ?: return ok("live: player opens", false)
+        val t0 = System.currentTimeMillis()
+        ok("live: HLS channel plays", until(30) { p.started }, "${System.currentTimeMillis() - t0} ms ${p.trouble?.title}")
+        delay(4000); shot("V3-live-channel", screenRect())
+        ok("live: it keeps playing", !p.buffering && p.trouble == null, p.facts.joinToString(" | "))
+        val sounds = p.options(org.phoenicx.nova.player.TRACK_AUDIO)
+        ok("live: two languages", sounds.size == 2, sounds.joinToString { "${it.name} ${it.detail} ${it.selected}" })
+        sounds.lastOrNull()?.let { p.choose(org.phoenicx.nova.player.TRACK_AUDIO, it) }; delay(1500)
+        ok("live: other language", p.options(org.phoenicx.nova.player.TRACK_AUDIO).lastOrNull()?.selected == true)
+        org.phoenicx.nova.live.LiveTest.side = 1; delay(1500); shot("V4-live-list", screenRect()); org.phoenicx.nova.live.LiveTest.side = 0; delay(800)
+        key(java.awt.event.KeyEvent.VK_PAGE_DOWN); delay(800)
+        ok("live: next channel", p.index == 1, "${p.index}")
+        ok("live: MPEG-2 channel plays", until(25) { p.started }, "${p.trouble?.title} ${p.facts}")
+        delay(1500); shot("V5-live-mpeg2", screenRect())
+        // (that stream is cut after a few seconds: it has to come back by itself)
+        val back = until(20) { p.reconnecting }; ok("live: comes back after a cut", back && until(20) { !p.reconnecting && !p.buffering && p.trouble == null }, "cut seen $back")
+        p.step(1)
+        ok("live: a dead link says why", until(45) { p.trouble != null }, "${p.trouble?.title} · ${p.trouble?.detail}"); delay(700); shot("V6-live-trouble", screenRect())
+        p.pause(); host.close(); delay(2500)
+        ok("live: player closes", !host.isOpen)
+        // The server's own Live TV
+        tv.sources.firstOrNull { it.kind == org.phoenicx.nova.live.LiveSource.Kind.Server }?.let { tv.show(it) }; delay(2500)
+        val ch = tv.groups?.firstOrNull()?.channels.orEmpty()
+        ok("live: the server's channels", ch.firstOrNull()?.now == "News at nine", "${tv.groups?.map { it.name }}")
+        host.openLive(ch, 0); until(5) { host.liveForTest != null }
+        ok("live: the server's channel plays", until(25) { host.liveForTest?.started == true }, "${host.liveForTest?.trouble?.detail}")
+        host.close(); delay(2500)
+        val calls = runCatching { org.json.JSONObject(NovaApp.instance.api.raw("GET", "/__log").second).optJSONArray("log").toString() }.getOrDefault("")
+        ok("live: the server's channel is let go", "LiveStreams/Close" in calls)
+        // A film right after a channel, with black bars in its file
+        PlayerActivity.start(null, "film4", 0L); until(20) { host.controllerForTest?.isPlaying == true }
+        val c = host.controllerForTest
+        delay(1500); shot("B0-bars-in-the-file", screenRect())
+        val found = until(30) { c?.bars != null }; delay(1500); shot("B1-without-bars", screenRect())
+        ok("black bars are left off", found, "${c?.bars}")
+        delay(9000); ok("…and stay off", c?.bars != null, "${c?.bars}")
+        c?.setFit(1); delay(1200); shot("B2-bars-zoom", screenRect()); c?.setFit(2); delay(1200); shot("B3-bars-stretch", screenRect())
+        c?.setFit(3); delay(1200); shot("B4-with-bars", screenRect()); c?.setFit(0)
+        host.goTo(40_000); delay(2500); ok("jump from the phone", (c?.position ?: 0) in 39_000..46_000, "${c?.position}")
+        host.openLive(list, 0); delay(1500); ok("a channel ends the film", host.controllerForTest == null && host.liveForTest != null)
+        until(20) { host.liveForTest?.started == true }; host.close(); delay(2000)
+        PlayerActivity.start(null, "film1", 0L); until(20) { host.controllerForTest?.isPlaying == true }; delay(9000)
+        ok("a film without bars stays as it is", host.controllerForTest?.isPlaying == true && host.controllerForTest?.bars == null, "${host.controllerForTest?.bars}")
+        host.close(); delay(2000)
+        nav.reset(Screen.Settings); delay(1500)
     }
 
     /** Profile pictures, every library setting, and Torvia right under Overview (stand-in server) */

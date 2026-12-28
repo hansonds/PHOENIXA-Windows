@@ -42,16 +42,20 @@ jobs:
           Get-ChildItem "$dst\plugins" -Recurse -Filter "*.dat" | Remove-Item -Force -ErrorAction SilentlyContinue
           "libVLC size: " + [math]::Round(((Get-ChildItem $dst -Recurse | Measure-Object Length -Sum).Sum / 1MB), 1) + " MB"
 
-      - name: Build the app (portable folder, installer)
-        run: gradle --no-daemon createDistributable packageMsi packageExe
+      - name: Build the app
+        run: gradle --no-daemon createDistributable
 
       - name: Pack
         shell: pwsh
         run: |
           $app = "build\compose\binaries\main\app\PHOENIXA"
           Compress-Archive -Path $app -DestinationPath "PHOENIXA-Windows-portable.zip"
-          Copy-Item (Get-ChildItem build\compose\binaries\main\msi\*.msi | Select-Object -First 1).FullName "PHOENIXA-Windows.msi"
-          Copy-Item (Get-ChildItem build\compose\binaries\main\exe\*.exe | Select-Object -First 1).FullName "PHOENIXA-Windows-Setup.exe"
+          # The installer (Inno Setup)
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          $v = (Get-Content build\generated\version\org\phoenicx\nova\BuildInfo.kt | Select-String 'VERSION = "([\d.]+)"').Matches[0].Groups[1].Value
+          & $iscc /Qp "/DAppVer=$v" "/DSource=$((Resolve-Path $app).Path)" installer\PHOENIXA.iss
+          if ($LASTEXITCODE) { throw "The installer couldn't be built" }
           Get-ChildItem PHOENIXA-Windows* | Format-Table Name, Length
 
       # Short clips of every kind of video and sound, to check that the bundled libVLC plays them
@@ -94,6 +98,18 @@ jobs:
           }
           & $ff -v error -y -f lavfi -i testsrc2=s=1280x536:r=24 -f lavfi -i sine=440:r=48000 -f lavfi -i sine=880:r=48000 -i "$film\eng.srt" -i "$film\ger.srt" -t 120 -map 0:v -map 1:a -map 2:a -map 3 -map 4 -c:v libx264 -preset ultrafast -g 24 -pix_fmt yuv420p -c:a:0 aac -c:a:1 ac3 -ac:a:1 6 -c:s srt -metadata:s:a:0 language=eng -metadata:s:a:1 language=mal -metadata:s:s:0 language=eng -metadata:s:s:1 language=ger "$film\film.mkv"
           Get-ChildItem $film | Format-Table Name, Length
+          # A film with black bars in its file, and a live channel in pieces (HLS) with two languages, for the Live TV test
+          & $ff -v error -y -f lavfi -i testsrc2=s=1280x640:r=24 -f lavfi -i sine=440:r=48000 -t 120 -vf "pad=1920:1080:320:220:black" -c:v libx264 -preset ultrafast -g 24 -pix_fmt yuv420p -c:a aac "$film\bars.mkv"
+          $live = "$env:RUNNER_TEMP\live"; New-Item -ItemType Directory -Force $live | Out-Null
+          Copy-Item "$out\mpeg2-mp2.ts" "$live\old.ts"; Copy-Item src\main\resources\icons\app.png "$live\logo.png"
+          $u = "http://127.0.0.1:8097"
+          [IO.File]::WriteAllText("$live\list.m3u", (@("#EXTM3U",
+            "#EXTINF:-1 tvg-logo=`"$u/logo.png`" group-title=`"Malayalam`",Test One", "$u/one.m3u8",
+            "#EXTINF:-1 group-title=`"Malayalam`",Old MPEG-2", "$u/old.ts",
+            "#EXTINF:-1 group-title=`"Malayalam`",Gone", "$u/gone.ts",
+            "#EXTINF:-1 group-title=`"Sports`",Sports, Live", "#EXTVLCOPT:http-user-agent=Test", "$u/one.m3u8",
+            "#EXTINF:-1,No group", "$u/old.ts") -join "`n"))
+          "FF=$ff" | Out-File $env:GITHUB_ENV -Append
 
       # ---------- Test: the packaged app (its own Java and libVLC) against a public Jellyfin demo server ----------
       - name: Self-test (sign in, every page, playback)
@@ -131,10 +147,14 @@ jobs:
 
       - name: Self-test of Dashboard → Torvia (against a stand-in Torvia server)
         continue-on-error: true
-        timeout-minutes: 11
+        timeout-minutes: 15
         shell: pwsh
         run: |
           $env:PHX_FILM = "$env:RUNNER_TEMP\film\film.mkv"
+          $env:PHX_BARS = "$env:RUNNER_TEMP\film\bars.mkv"
+          $live = "$env:RUNNER_TEMP\live"; $env:PHX_TS = "$live\old.ts"
+          $web = Start-Process -FilePath python -ArgumentList "-m","http.server","8097","--directory",$live -PassThru -WindowStyle Hidden
+          $tv = Start-Process -FilePath $env:FF -WorkingDirectory $live -PassThru -WindowStyle Hidden -ArgumentList "-v error -y -re -f lavfi -i testsrc2=s=1280x720:r=25 -f lavfi -i sine=440:r=48000 -f lavfi -i sine=880:r=48000 -t 1500 -map 0:v -map 1:a -map 2:a -c:v libx264 -preset ultrafast -g 50 -pix_fmt yuv420p -c:a aac -metadata:s:a:0 language=mal -metadata:s:a:1 language=eng -f hls -hls_time 2 -hls_list_size 6 -hls_flags delete_segments one.m3u8"
           $mock = Start-Process -FilePath python -ArgumentList "ci\mock_torvia.py","8096" -PassThru -WindowStyle Hidden
           # Wait until it answers
           foreach ($i in 1..40) { try { Invoke-WebRequest "http://127.0.0.1:8096/System/Info/Public" -UseBasicParsing | Out-Null; break } catch { Start-Sleep -Seconds 1 } }
@@ -142,17 +162,26 @@ jobs:
           $env:PHOENIXA_SELFTEST = "torvia"
           $env:PHX_LOG = "$env:RUNNER_TEMP\selftest-torvia.txt"
           $p = Start-Process -FilePath "$app\PHOENIXA.exe" -PassThru
-          if (-not $p.WaitForExit(600000)) { "Timed out"; $p.Kill() }
+          if (-not $p.WaitForExit(840000)) { "Timed out"; $p.Kill() }
           "Exit code: " + $p.ExitCode
           if (Test-Path $env:PHX_LOG) { Get-Content $env:PHX_LOG } else { "No self-test log" }
-          Stop-Process -Id $mock.Id -Force -ErrorAction SilentlyContinue
+          Stop-Process -Id $mock.Id, $web.Id, $tv.Id -Force -ErrorAction SilentlyContinue
+
+      # Installs over the older version (also a damaged one), updates while open, removes, another drive, by hand
+      - name: Test the installer
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $old = "$env:RUNNER_TEMP\old.msi"
+          try { Invoke-WebRequest "https://github.com/hansonds/PHOENIXA-Windows/releases/download/latest/PHOENIXA-Windows.msi" -OutFile $old } catch { "No older MSI to test with" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File ci\test_installer.ps1 -Setup (Resolve-Path PHOENIXA-Windows-Setup.exe).Path -OldMsi $old
+          if ($LASTEXITCODE) { throw "The installer test failed" }
 
       - uses: actions/upload-artifact@v4
         with:
           name: PHOENIXA-Windows
           path: |
             PHOENIXA-Windows-Setup.exe
-            PHOENIXA-Windows.msi
             PHOENIXA-Windows-portable.zip
 
       # ---------- Public release ----------
@@ -165,14 +194,12 @@ jobs:
           body: |
             Latest PHOENIXA for Windows 10 and 11 (64-bit).
 
-            **PHOENIXA-Windows-Setup.exe**: installer (recommended). Installs for you only, no admin rights needed, and adds PHOENIXA to the Start menu and desktop.
-            **PHOENIXA-Windows.msi**: the same as an MSI package.
+            **PHOENIXA-Windows-Setup.exe**: installer (recommended). No admin rights needed. It removes an older PHOENIXA by itself; your sign-in, settings and downloads stay.
             **PHOENIXA-Windows-portable.zip**: no installation: unzip anywhere and run PHOENIXA.exe.
 
             Windows may show "Windows protected your PC" the first time (the app isn't signed yet): click **More info → Run anyway**.
           files: |
             PHOENIXA-Windows-Setup.exe
-            PHOENIXA-Windows.msi
             PHOENIXA-Windows-portable.zip
           make_latest: true
         env:
