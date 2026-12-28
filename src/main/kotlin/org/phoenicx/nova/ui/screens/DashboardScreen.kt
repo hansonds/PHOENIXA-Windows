@@ -161,7 +161,7 @@ internal object DashMemory {
     var torviaPart by mutableIntStateOf(0)
 }
 
-private val torviaParts get() = listOf(tr("Overview"), tr("Library & playback"), tr("Search & Add"), tr("Notifications"), tr("Version"))
+private val torviaParts get() = listOf(tr("Overview"), tr("Library & playback"), tr("Search & Add"), tr("Notifications"), tr("Live TV"), tr("Version"))
 
 /** For the developer self-test only: pick a Torvia part, and change + save settings like the page does */
 internal object TorviaHook {
@@ -712,6 +712,7 @@ private fun TorviaTab(t: TorviaAdminInfo, reload: () -> Unit) {
                 1 -> TorviaLibrary(st)
                 2 -> TorviaSearchPart(st)
                 3 -> TorviaPushPart(st, t)
+                4 -> TorviaLivePart(st)
                 else -> SectionBody { TorviaVersion(t, reload) }
             }
         }
@@ -912,6 +913,79 @@ private fun TorviaOverview(st: TorviaEdit) {
                 }
             }
             NovaButton(tr("Refresh"), Icons.Outlined.Refresh) { tick++ }
+        }
+    }
+}
+
+// ---------- Live TV: up to five playlists, and who gets them ----------
+
+@Composable
+private fun TorviaLivePart(st: TorviaEdit) {
+    with(org.phoenicx.nova.data.TorviaSettingsApi) {
+        val scope = rememberCoroutineScope()
+        var users by remember { mutableStateOf<List<org.phoenicx.nova.data.AdminUser>>(emptyList()) }
+        val checks = remember { List(5) { Status() } }
+        LaunchedEffect(Unit) { users = runCatching { full.users() }.getOrDefault(emptyList()) }
+        // Saved: your own Live TV shows it right away
+        LaunchedEffect(st.saved) { if (st.saved > 0) org.phoenicx.nova.live.LiveTv.askServer() }
+
+        SectionBody {
+            if (st.cfg?.has("LivePlaylists") != true) { Note(tr("Live TV playlists need Torvia 2.0.0.6 or newer. Update Torvia first."), false); return@SectionBody }
+            // Each playlist keeps its place: an empty one in the middle stays empty
+            val slots = st.ids("LivePlaylists").map { runCatching { org.json.JSONObject(it) }.getOrDefault(org.json.JSONObject()) }.let { l -> List(5) { i -> l.getOrNull(i) ?: org.json.JSONObject() } }
+            fun set(i: Int, name: String? = null, url: String? = null, on: Boolean? = null) {
+                val l = slots.mapIndexed { n, o ->
+                    val me = n == i
+                    org.json.JSONObject().put("Name", if (me && name != null) name else o.optString("Name")).put("Url", if (me && url != null) url else o.optString("Url"))
+                        .put("Enabled", if (me && on != null) on else o.optBoolean("Enabled"))
+                }
+                st.set("LivePlaylists", l.dropLastWhile { it.optString("Name").isEmpty() && it.optString("Url").isEmpty() && !it.optBoolean("Enabled") })
+            }
+            Text(tr("M3U playlists you add here show as Live TV for the people you choose, on all their devices. The links stay on the server."), style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.padding(start = 4.dp))
+            slots.forEachIndexed { i, o ->
+                Label(tr("Playlist {0}", i + 1) + (o.optString("Name").trim().ifEmpty { null }?.let { " · $it" } ?: ""))
+                Panel {
+                    val url = o.optString("Url")
+                    NovaTextField(o.optString("Name"), { set(i, name = it) }, tr("Name"), imeAction = ImeAction.Next)
+                    Spacer(Modifier.height(8.dp))
+                    // A new link is meant to be used: switched on with it
+                    NovaTextField(url, { val u = it.trim(); set(i, url = u, on = if (url.isEmpty() && u.isNotEmpty()) true else if (u.isEmpty()) false else null) }, tr("M3U link"), placeholder = "https://…", imeAction = ImeAction.Done)
+                    if (url.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        ToggleRow(tr("Switched on"), "", o.optBoolean("Enabled")) { set(i, on = it) }
+                        Spacer(Modifier.height(10.dp))
+                        Buttons(10.dp) {
+                            NovaButton(tr("Check"), Icons.Outlined.Search, compact = true) {
+                                val s = checks[i]
+                                scope.launch {
+                                    s.note = null; s.busy = true
+                                    val r = runCatching { st.api.checkPlaylist(url) }
+                                    s.busy = false
+                                    s.note = r.fold({ if (it.bool("ok")) "✓ " + org.phoenicx.nova.live.channelCount(it.int("channels") ?: 0) to true else "✕ " + it.str("error") to false }, { "✕ " + (it.message ?: "") to false })
+                                }
+                            }
+                            NovaButton(tr("Remove"), Icons.Outlined.DeleteOutline, compact = true) { checks[i].note = null; set(i, "", "", false) }
+                        }
+                        StatusLine(checks[i])
+                    }
+                }
+            }
+            Label(tr("Who gets them"))
+            ToggleRow(tr("Every user on this server"), "", st.b("LiveAllowAllUsers")) { st.set("LiveAllowAllUsers", it) }
+            if (!st.b("LiveAllowAllUsers")) {
+                val allowed = st.ids("LiveAllowedUserIds")
+                Text(tr("Admins aren't included by themselves: choose them too."), style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.padding(start = 4.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    users.forEach { u ->
+                        val on = allowed.any { sameId(it, u.id) }
+                        SortChip((if (on) "✓ " else "") + u.name + if (u.isAdmin) " " + tr("· admin") else "", on) {
+                            val now = allowed.filterNot { sameId(it, u.id) }
+                            st.set("LiveAllowedUserIds", if (on) now else now + u.id)
+                        }
+                    }
+                }
+            }
+            SaveBar(st)
         }
     }
 }

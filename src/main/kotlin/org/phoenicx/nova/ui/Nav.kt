@@ -19,6 +19,11 @@ sealed class Screen {
     data object Downloads : Screen()
     /** Phones: a remote for the TV */
     data object Remote : Screen()
+    /** Settings → IPTV M3U */
+    data object Playlists : Screen()
+    /** Live TV: the active playlist's groups, and one of them */
+    data object LiveTv : Screen()
+    data class LiveGroup(val name: String) : Screen()
     /** Settings → Seasonal themes */
     data object Seasons : Screen()
     /** Settings → Dashboard (server admins) */

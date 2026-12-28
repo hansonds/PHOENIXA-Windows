@@ -158,6 +158,10 @@ object SyncPlay {
     }
 
     /** Play a title for everyone in the group (series/season: the next episode, followed by the rest) */
+    fun startFromPhone(id: String) {
+        scope.launch { runCatching { api.item(id) }.onSuccess { playForEveryone(it) }.onFailure { say(tr("Couldn't start that title")) } }
+    }
+
     suspend fun playForEveryone(item: Item, fromStart: Boolean = false) {
         val (ids, startTicks) = runCatching { queueFor(item, fromStart) }.getOrElse { return say(tr("Couldn't start that title")) }
         if (ids.isEmpty()) return say(tr("Nothing to play"))

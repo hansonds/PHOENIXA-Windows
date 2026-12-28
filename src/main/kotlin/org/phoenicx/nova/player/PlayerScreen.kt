@@ -125,7 +125,7 @@ private enum class Panel { None, Subtitles, Audio, Speed, Quick, SubSearch, Seco
 internal object PlayerTest { var open by mutableStateOf<String?>(null) }
 
 /** An invisible mouse pointer, for while the controls are hidden during a film */
-private val hiddenPointer: PointerIcon by lazy {
+internal val hiddenPointer: PointerIcon by lazy {
     val img = java.awt.image.BufferedImage(16, 16, java.awt.image.BufferedImage.TYPE_INT_ARGB)
     PointerIcon(java.awt.Toolkit.getDefaultToolkit().createCustomCursor(img, java.awt.Point(0, 0), "none"))
 }
@@ -335,6 +335,7 @@ fun PlayerScreen(
             .focusRequester(rootRequester)
             .focusable()
     ) {
+        WatchBars(c)
         SubtitleLayer(c, adjust)
 
         // Mouse on the picture: click = pause / play, double-click = full screen, hold = 2× speed,
@@ -533,7 +534,7 @@ fun PlayerScreen(
 }
 
 /** Volume shown at the side while it changes (scroll wheel, ↑ ↓, M) */
-private class Levels {
+internal class Levels {
     var kind by mutableStateOf<String?>(null)
     var level by mutableStateOf(0f)
     var changedAt by mutableStateOf(0L)
@@ -732,7 +733,7 @@ private fun SeekBar(c: PlayerController, requester: FocusRequester) {
 }
 
 @Composable
-private fun PlayButton(playing: Boolean, requester: FocusRequester, onClick: () -> Unit) {
+internal fun PlayButton(playing: Boolean, requester: FocusRequester, onClick: () -> Unit) {
     FocusSurface(onClick = onClick, shape = CircleShape, focusedScale = 1.1f, borderWidth = 0.dp, focusRequester = requester) { focused ->
         Box(
             Modifier.size(76.dp)
@@ -747,7 +748,7 @@ private fun PlayButton(playing: Boolean, requester: FocusRequester, onClick: () 
 }
 
 @Composable
-private fun RoundIcon(icon: ImageVector, label: String?, size: Int = 46, active: Boolean = false, onClick: () -> Unit) {
+internal fun RoundIcon(icon: ImageVector, label: String?, size: Int = 46, active: Boolean = false, onClick: () -> Unit) {
     FocusSurface(onClick = onClick, shape = CircleShape, focusedScale = 1.12f, borderWidth = 0.dp, glow = false) { focused ->
         Box(
             Modifier.size(size.dp).background(
@@ -837,7 +838,7 @@ private fun SeekToast(c: PlayerController, trigger: Int) {
 
 /** A line in a player panel: a title, what it's set to, and a tick */
 @Composable
-private fun PanelRow(label: String, detail: String = "", icon: ImageVector? = null, selected: Boolean = false, requester: FocusRequester? = null, onClick: () -> Unit) {
+internal fun PanelRow(label: String, detail: String = "", icon: ImageVector? = null, selected: Boolean = false, requester: FocusRequester? = null, onClick: () -> Unit) {
     FocusSurface(
         onClick = onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
         focusedScale = 1.02f, focusRequester = requester,
@@ -1185,7 +1186,7 @@ private fun SpeedPanel(c: PlayerController, onDone: () -> Unit) {
 }
 
 @Composable
-private fun BoxScope.SwipeIndicator(g: Levels) {
+internal fun BoxScope.SwipeIndicator(g: Levels) {
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(g.changedAt) {
         if (g.changedAt == 0L) return@LaunchedEffect
@@ -1271,6 +1272,6 @@ private fun QuickPanel(c: PlayerController, showInfo: Boolean, onPick: (Panel) -
 }
 
 /** The mouse is over the controls: keep them showing */
-private fun Modifier.hoverControls(on: (Boolean) -> Unit): Modifier = this
+internal fun Modifier.hoverControls(on: (Boolean) -> Unit): Modifier = this
     .onPointerEvent(PointerEventType.Enter) { on(true) }
     .onPointerEvent(PointerEventType.Exit) { on(false) }

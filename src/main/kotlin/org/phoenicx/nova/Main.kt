@@ -305,6 +305,13 @@ fun NovaRoot() {
         if (onAppPage && app.api.isLoggedIn) org.phoenicx.nova.season.Season.share()
     }
 
+    // Live TV the server has for this person: at once as last time, then asked now and every few minutes
+    remember(prefs.activeKey) { org.phoenicx.nova.live.LiveTv.person(prefs.activeKey); 0 }
+    LaunchedEffect(prefs.activeKey, onAppPage) {
+        if (!onAppPage || !app.api.isLoggedIn) return@LaunchedEffect
+        while (true) { org.phoenicx.nova.live.LiveTv.askServer(); kotlinx.coroutines.delay(180_000) }
+    }
+
     // TV: "Home" on the phone
     val goHome = org.phoenicx.nova.remote.TvRemote.home.intValue
     val homeSeen = remember { intArrayOf(goHome) }
@@ -385,6 +392,9 @@ fun NovaRoot() {
             })
             is Screen.Detail -> DetailScreen(nav, screen.itemId)
             Screen.Downloads -> org.phoenicx.nova.ui.screens.DownloadsScreen(nav)
+            Screen.Playlists -> org.phoenicx.nova.live.PlaylistsScreen(nav)
+            Screen.LiveTv -> org.phoenicx.nova.live.LiveTvScreen(nav)
+            is Screen.LiveGroup -> org.phoenicx.nova.live.LiveGroupScreen(nav, screen.name)
             Screen.Seasons -> org.phoenicx.nova.ui.screens.SeasonsScreen(nav)
             Screen.Remote -> {} // (that page is the phone's)
             Screen.Dashboard -> org.phoenicx.nova.ui.screens.DashboardScreen(nav)

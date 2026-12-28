@@ -224,6 +224,12 @@ fun SettingsScreen(nav: Navigator, onSignOut: () -> Unit) {
                 ) { pickSaver = true }
             }
 
+            SectionLabel(tr("Live TV"))
+            SettingRow(
+                tr("IPTV M3U"), tr("Add your own M3U playlists. The active one shows as Live TV, for everyone who uses PHOENIXA on this device"),
+                org.phoenicx.nova.live.LiveTv.active?.name ?: org.phoenicx.nova.live.LiveTv.shared.firstOrNull()?.name ?: if (org.phoenicx.nova.live.LiveTv.playlists.isEmpty()) tr("Add") else tr("Off"),
+            ) { nav.push(Screen.Playlists) }
+
             // Windows: messages from the server owner (Torvia) appear at the top of PHOENIXA, like on a TV,
             // and also as a Windows notification
             run {

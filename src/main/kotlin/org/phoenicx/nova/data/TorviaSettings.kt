@@ -65,6 +65,9 @@ class TorviaSettingsApi(private val api: JellyfinApi) {
         return o.str("message").ifBlank { if (o.optBoolean("deletedFromTorBox")) tr("Removed, and deleted from TorBox.") else tr("Removed.") }
     }
 
+    /** Can the server read this playlist? { ok, channels } or { ok: false, error } */
+    suspend fun checkPlaylist(url: String): JSONObject = obj(send("POST", "/TorviaLive/Admin/Check", JSONObject().put("url", url)))
+
     suspend fun pushStatus(): JSONObject = obj(get("/TorviaPush/Admin/Status"))
     /** true = sent to your devices; false = you have no registered devices */
     suspend fun pushTest(): Boolean {

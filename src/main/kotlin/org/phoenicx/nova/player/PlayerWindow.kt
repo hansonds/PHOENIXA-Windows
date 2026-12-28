@@ -68,6 +68,9 @@ object PlayerHost {
     private var frame: JFrame? = null
     private var overlay: ComposeDialog? = null
     private var controller: PlayerController? = null
+    /** …or a live channel instead of a film */
+    private var live: org.phoenicx.nova.live.LivePlayer? = null
+    val liveForTest: org.phoenicx.nova.live.LivePlayer? get() = live
     /** For the developer self-test only */
     val controllerForTest: PlayerController? get() = controller
     /** Full screen or a window (a state, so the controls' button follows F11 too) */
@@ -98,8 +101,22 @@ object PlayerHost {
             startIn(existing, r)
             return
         }
-        create(r)
+        if (live != null) close()   // (a channel was on)
+        create(r, null)
     }
+
+    /** Live TV: this channel, and ▲ ▼ go through the others */
+    fun openLive(list: List<org.phoenicx.nova.live.Channel>, index: Int) {
+        if (!SwingUtilities.isEventDispatchThread()) { SwingUtilities.invokeLater { openLive(list, index) }; return }
+        if (list.isEmpty()) return
+        if (isOpen) close()
+        org.phoenicx.nova.live.LiveTv.playing = list; org.phoenicx.nova.live.LiveTv.playingIndex = index
+        create(null, org.phoenicx.nova.live.LivePlayer(list, index))
+    }
+
+    // ---- The phone as this PC's remote ----
+    fun goTo(ms: Long) { controller?.goTo(ms) }
+    fun tellPlace() { controller?.tellPlace() }
 
     private fun screenBounds(): Rectangle {
         val gc = mainWindow?.graphicsConfiguration
@@ -107,9 +124,10 @@ object PlayerHost {
         return gc.bounds
     }
 
-    private fun create(r: Request) {
-        val c = PlayerController()
+    private fun create(r: Request?, l: org.phoenicx.nova.live.LivePlayer?) {
+        val c = if (l == null) PlayerController() else null
         controller = c
+        live = l
         fullscreen = false
         isOpen = true   // first, so the controls are laid out for the big screen from the start
 
@@ -142,6 +160,9 @@ object PlayerHost {
             onKeyEvent = { arrows.handle(it) },
             onPreviewKeyEvent = { e ->
                 // Esc / Backspace / Alt+←: Back (closes a panel or the Watch together menu, hides the controls, then leaves)
+                if (e.key == androidx.compose.ui.input.key.Key.DirectionUp || e.key == androidx.compose.ui.input.key.Key.DirectionDown ||
+                    e.key == androidx.compose.ui.input.key.Key.DirectionLeft || e.key == androidx.compose.ui.input.key.Key.DirectionRight ||
+                    e.key == androidx.compose.ui.input.key.Key.Tab) org.phoenicx.nova.ui.components.InputMode.keyboard = true
                 val back = e.key == androidx.compose.ui.input.key.Key.Escape || e.key == androidx.compose.ui.input.key.Key.Backspace ||
                     (e.key == androidx.compose.ui.input.key.Key.DirectionLeft && e.isAltPressed)
                 if (back && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
@@ -160,7 +181,8 @@ object PlayerHost {
                 }
                 NovaTheme(transparent = true) {
                     Box {
-                        PlayerScreen(
+                        if (l != null) org.phoenicx.nova.live.LiveScreen(l, onExit = { close() }, onToggleFullscreen = { toggleFullscreen() }, isFullscreen = { fullscreen })
+                        else if (c != null) PlayerScreen(
                             c,
                             onExit = { close() },
                             onToggleFullscreen = { toggleFullscreen() },
@@ -185,8 +207,8 @@ object PlayerHost {
             val p = canvas.locationOnScreen
             d.bounds = Rectangle(p.x, p.y, canvas.width, canvas.height)
             overlaySize = IntSize(d.width, d.height)
-            c.screenW = canvas.width; c.screenH = canvas.height
-            c.applyFit()
+            c?.let { it.screenW = canvas.width; it.screenH = canvas.height; it.applyFit() }
+            l?.sized(canvas.width, canvas.height)
         }
         val follower = object : ComponentAdapter() {
             override fun componentResized(e: ComponentEvent) = follow()
@@ -217,22 +239,25 @@ object PlayerHost {
         d.toFront()
         d.requestFocus()
 
-        org.phoenicx.nova.syncplay.SyncPlay.attach(c)
-        c.onSyncStop = { close() }
+        if (c != null) {
+            org.phoenicx.nova.syncplay.SyncPlay.attach(c)
+            c.onSyncStop = { close() }
+        }
         isOpen = true
         ExactTiming.set(true)
         // The black screen, the controls and the loading circle are showing now. Starting libVLC can take a
         // moment (the first time), so that happens in the background and the film starts when it's ready.
         waiting = r
         Thread({
-            val factory = Vlc.factory(sharper = canSharpen(r))
+            val factory = Vlc.factory(sharper = r != null && canSharpen(r))
             SwingUtilities.invokeLater {
                 val req = waiting
-                if (controller !== c || req == null) return@invokeLater   // left again already
+                if (controller !== c || live !== l || (c != null && req == null)) return@invokeLater   // left again already
                 waiting = null
                 if (factory == null) {
                     // libVLC missing: show the error over the black window
-                    c.load(req.itemId, req.startTicks, StreamMode.Direct, req.sel, startPaused = true)
+                    if (l != null) l.noEngine(Vlc.loadError)
+                    else if (c != null && req != null) c.load(req.itemId, req.startTicks, StreamMode.Direct, req.sel, startPaused = true)
                     return@invokeLater
                 }
                 val mp = factory.mediaPlayers().newEmbeddedMediaPlayer()
@@ -240,8 +265,8 @@ object PlayerHost {
                 mp.input().enableMouseInputHandling(false)
                 mp.input().enableKeyInputHandling(false)
                 mediaPlayer = mp
-                c.attach(mp)
-                startIn(c, req)
+                if (l != null) l.attach(mp)
+                else if (c != null && req != null) { c.attach(mp); startIn(c, req) }
             }
         }, "start-player").start()
     }
@@ -363,10 +388,11 @@ object PlayerHost {
 
     fun close() {
         if (!SwingUtilities.isEventDispatchThread()) { SwingUtilities.invokeLater { close() }; return }
-        val c = controller ?: return
-        controller = null
-        org.phoenicx.nova.syncplay.SyncPlay.detach(c)
-        c.release()
+        val c = controller; val l = live
+        if (c == null && l == null) return
+        controller = null; live = null
+        if (c != null) { org.phoenicx.nova.syncplay.SyncPlay.detach(c); c.release() }
+        l?.release()
         KeepAwake.set(false)
         ExactTiming.set(false)
         waiting = null
@@ -384,7 +410,7 @@ object PlayerHost {
         cv?.isVisible = false
         pages.forEach { it.isVisible = true }
         f?.validate(); f?.repaint()
-        c.closeEngine {
+        val last = {
             runCatching { mp?.controls()?.stop() }
             runCatching { mp?.release() }
             SwingUtilities.invokeLater {
@@ -392,6 +418,7 @@ object PlayerHost {
                 if (f != null && f !== mainWindow) f.dispose()
             }
         }
+        if (c != null) c.closeEngine(last) else l?.closeEngine(last)
         overlay?.dispose(); overlay = null
         frame = null
         videoCanvas = null
@@ -414,7 +441,7 @@ object PlayerHost {
 
     /** Asked to close everything (PHOENIXA is quitting) */
     fun shutdown() {
-        if (controller != null) close()
+        if (isOpen) close()
         runCatching { NovaApp.instance }
     }
 }

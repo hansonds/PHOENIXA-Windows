@@ -628,6 +628,49 @@ class JellyfinApi(private val prefs: Prefs) {
         return PlaybackSource(url, msId, playSessionId, transcoding, subs, embeddedAudio, embeddedSubs, allStreams, defA, defS)
     }
 
+    // ---------- The server's own Live TV ----------
+
+    /** Its channels with what's on now: favourites first, then all of them, radio by itself */
+    suspend fun liveChannels(): List<org.phoenicx.nova.live.Channel> {
+        val o = JSONObject(call("GET", "/LiveTv/Channels?userId=$userId&addCurrentProgram=true&enableImages=true&enableUserData=true&limit=5000"))
+        val a = o.optJSONArray("Items") ?: return emptyList()
+        val all = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { c ->
+            val id = c.optString("Id")
+            val tag = c.optJSONObject("ImageTags")?.optStringOrNull("Primary")
+            val number = c.optStringOrNull("ChannelNumber") ?: c.optStringOrNull("Number")
+            val radio = c.optString("ChannelType").equals("Radio", true)
+            org.phoenicx.nova.live.Channel(
+                (if (number != null) "$number  " else "") + c.optString("Name"), "jellyfin://$id", tag?.let { image(id, "Primary", it, 300) },
+                if (radio) tr("Radio") else tr("All channels"), itemId = id, now = c.optJSONObject("CurrentProgram")?.optStringOrNull("Name"),
+            ) to (c.optJSONObject("UserData")?.optBoolean("IsFavorite") == true)
+        }
+        return all.filter { it.second }.map { it.first.copy(group = tr("Favorites")) } + all.map { it.first }.sortedBy { it.group == tr("Radio") }
+    }
+
+    class LiveStream(val url: String, val hls: Boolean, val liveStreamId: String?, val playSessionId: String?, val mediaSourceId: String)
+
+    /** Opens a channel: the server tunes in and hands it on as a stream (as it is, when this device can play it) */
+    suspend fun openChannel(id: String, profile: JSONObject): LiveStream {
+        val body = JSONObject().put("UserId", userId).put("AutoOpenLiveStream", true).put("EnableDirectPlay", false).put("EnableDirectStream", true)
+            .put("EnableTranscoding", true).put("AllowVideoStreamCopy", true).put("AllowAudioStreamCopy", true).put("DeviceProfile", profile)
+            .put("MaxStreamingBitrate", if (prefs.maxBitrateMbps > 0) prefs.maxBitrateMbps * 1_000_000 else 120_000_000)
+        val o = JSONObject(call("POST", "/Items/$id/PlaybackInfo?UserId=$userId", body))
+        val ms = o.optJSONArray("MediaSources")?.optJSONObject(0) ?: throw ApiException(tr("No playable media"))
+        val live = ms.optStringOrNull("LiveStreamId")
+        val session = o.optStringOrNull("PlaySessionId")
+        val sent = ms.optStringOrNull("TranscodingUrl")
+        val url = if (sent != null) server + sent + (if (sent.contains("ApiKey", ignoreCase = true) || sent.contains("api_key")) "" else (if (sent.contains("?")) "&" else "?") + "ApiKey=$token")
+            else "$server/Videos/$id/stream?static=true&MediaSourceId=${ms.optString("Id")}&ApiKey=$token&api_key=$token" + (live?.let { "&LiveStreamId=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: "")
+        return LiveStream(url, sent?.contains(".m3u8") == true, live, session, ms.optString("Id"))
+    }
+
+    /** Tells the server a channel is being watched ("" = now, "/Progress", "/Stopped": it lets go of the channel) */
+    suspend fun reportLive(what: String, id: String, s: LiveStream, paused: Boolean = false) = runCatching {
+        call("POST", "/Sessions/Playing$what", JSONObject().put("ItemId", id).put("MediaSourceId", s.mediaSourceId).put("PlaySessionId", s.playSessionId ?: JSONObject.NULL)
+            .put("LiveStreamId", s.liveStreamId ?: JSONObject.NULL).put("CanSeek", false).put("IsPaused", paused).put("PlayMethod", "DirectStream"))
+        if (what == "/Stopped" && s.liveStreamId != null) call("POST", "/LiveStreams/Close?liveStreamId=" + java.net.URLEncoder.encode(s.liveStreamId, "UTF-8"))
+    }
+
     private fun progressBody(itemId: String, src: PlaybackSource, ticks: Long?, paused: Boolean) = JSONObject()
         .put("ItemId", itemId)
         .put("MediaSourceId", src.mediaSourceId)

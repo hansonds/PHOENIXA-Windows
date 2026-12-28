@@ -101,21 +101,45 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
     /** Picture size: 0 = Fit (whole picture), 1 = Zoom (fills the screen, edges cut), 2 = Stretch */
     /** Every video starts "Fit to screen"; a change lasts for this video only */
     var videoFit by mutableStateOf(0); private set
-    val videoFitLabel: String get() = listOf(tr("Fit to screen"), tr("Zoom to fill"), tr("Stretch"))[videoFit]
+    val videoFitLabel: String get() = listOf(tr("Fit to screen"), tr("Zoom to fill"), tr("Stretch"), tr("With its black bars"))[videoFit]
+
+    /** Black bars found in the film itself: they're left off the screen, unless you choose "With its black bars" (3) */
+    var bars by mutableStateOf<Bars?>(null); private set
+    fun showBars(b: Bars?) { if (bars == b) return; bars = b; if (b == null && videoFit == 3) videoFit = 0; applyFit() }
+    val barsOff: Bars? get() = bars.takeIf { videoFit != 3 }
 
     /** Size of the video window in pixels (for Zoom and Stretch) */
     var screenW = 16; var screenH = 9
 
     fun setFit(mode: Int) {
-        videoFit = mode.coerceIn(0, 2)
+        videoFit = mode.coerceIn(0, 3)
         applyFit()
     }
 
-    fun cycleFit() = setFit((videoFit + 1) % 3)
+    fun cycleFit() = setFit((videoFit + 1) % (if (bars != null) 4 else 3))
 
     fun applyFit() {
         val ratio = "${screenW.coerceAtLeast(1)}:${screenH.coerceAtLeast(1)}"
         val fit = videoFit
+        val b = barsOff
+        if (b != null) {
+            // The film without the black bars in its file: whole, filling the window, or stretched to it
+            val l = (b.x * b.w).toInt(); val t = (b.y * b.h).toInt()
+            val cw = b.w - 2 * l; val ch = b.h - 2 * t
+            val screen = screenW.coerceAtLeast(1).toDouble() / screenH.coerceAtLeast(1)
+            val dot = b.shape.toDouble() * b.h / b.w   // (a dot of the film that isn't square)
+            var gx = 0; var gy = 0
+            if (fit == 1) {
+                if (cw * dot / ch > screen) gx = ((cw - ch * screen / dot) / 2).toInt() else gy = ((ch - cw * dot / screen) / 2).toInt()
+            }
+            val crop = "${l + gx}+${t + gy}+${l + gx}+${t + gy}"
+            val whole = screen * ch / b.h * b.w / cw * 1000
+            cmd { p ->
+                p.video().setAspectRatio(if (fit == 2) "${Math.round(whole)}:1000" else null)
+                p.video().setCropGeometry(crop)
+            }
+            return
+        }
         cmd { p ->
             when (fit) {
                 1 -> { p.video().setAspectRatio(null); p.video().setCropGeometry(ratio) }
@@ -144,6 +168,20 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         muted = !muted
         val m = muted; cmd { it.audio().isMute = m }
     }
+
+    /** A small picture of what the film shows now (for [WatchBars]); null when there is none */
+    fun glimpse(w: Int, h: Int): java.awt.image.BufferedImage? {
+        val p = player ?: return null
+        val f = java.io.File.createTempFile("phoenixa", ".png")
+        return try { if (p.snapshots().save(f, w, h)) javax.imageio.ImageIO.read(f) else null } catch (_: Exception) { null } finally { f.delete() }
+    }
+
+    /** The picture's own size and shape: width, height, width / height as seen */
+    fun pictureSize(): Triple<Int, Int, Float>? = runCatching {
+        val v = player?.media()?.info()?.videoTracks()?.firstOrNull() ?: return null
+        val dot = if (v.sampleAspectRatio() > 0 && v.sampleAspectRatioBase() > 0) v.sampleAspectRatio().toFloat() / v.sampleAspectRatioBase() else 1f
+        if (v.width() <= 0 || v.height() <= 0) null else Triple(v.width(), v.height(), v.width() * dot / v.height())
+    }.getOrNull()
 
     // ---- libVLC gets its orders, and is asked where it is, on a thread of its own: on a slow line it can take
     // a moment to answer, and the buttons must never wait for that ----
@@ -508,6 +546,18 @@ class PlayerController : org.phoenicx.nova.syncplay.SyncTarget {
         val t = vlcTime
         return if (t > 0) t else lastPos
     }
+
+    // ---- The phone as this PC's remote ----
+    fun goTo(ms: Long) {
+        val target = ms.coerceIn(0, if (duration > 0) (duration - 1000).coerceAtLeast(0) else Long.MAX_VALUE)
+        seekJob?.cancel()
+        pendingSeek = target
+        pendingUntil = System.currentTimeMillis() + 4000
+        position = target
+        if (SyncPlay.inGroup) SyncPlay.requestSeek(target) else cmd { it.controls().setTime(target) }
+    }
+
+    fun tellPlace() = report(paused = !playWhenReady)
 
     private fun atEnd() = vlcState == State.ENDED
 

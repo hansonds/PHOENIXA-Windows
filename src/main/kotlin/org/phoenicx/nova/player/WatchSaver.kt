@@ -71,6 +71,9 @@ object WatchSaver {
         }
     }
 
+    /** Something else the server should hear before PHOENIXA closes (a live channel is let go) */
+    fun also(block: suspend () -> Unit) { inOrder(block) }
+
     suspend fun await(maxMs: Long) { withTimeoutOrNull(maxMs) { jobs.toList().joinAll() } }
 
     /** PHOENIXA (or Windows) is closing: save a film that's still open, and wait for the server to have it */

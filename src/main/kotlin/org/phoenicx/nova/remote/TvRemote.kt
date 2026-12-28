@@ -174,15 +174,34 @@ object TvRemote {
     private fun act(type: String, d: JSONObject) {
         when (type) {
             "GeneralCommand" -> general(d.optString("Name"), d.optJSONObject("Arguments") ?: JSONObject())
-            "Playstate" -> when (val c = d.optString("Command")) {
-                "Stop" -> PlayerHost.close()
-                else -> PlayerHost.mediaButton?.invoke(c)
+            "Playstate" -> {
+                when (val c = d.optString("Command")) {
+                    "Stop" -> PlayerHost.close()
+                    "Seek" -> PlayerHost.goTo(d.optLong("SeekPositionTicks", 0) / 10_000)
+                    else -> PlayerHost.mediaButton?.invoke(c)
+                }
+                // The phone sees at once where the film is now
+                tell?.cancel(); tell = main.launch { delay(900); PlayerHost.tellPlace() }
             }
             "Play" -> {
                 val id = d.optJSONArray("ItemIds")?.let { it.optString(d.optInt("StartIndex", 0)) }?.takeIf { it.isNotBlank() } ?: return
-                if (d.optString("PlayCommand", "PlayNow") == "PlayNow") PlayerActivity.start(null, id, d.optLong("StartPositionTicks", 0))
+                if (d.optString("PlayCommand", "PlayNow") == "PlayNow") startHere(id, d)
             }
         }
+    }
+
+    private var tell: Job? = null
+
+    private fun startHere(id: String, d: JSONObject) {
+        fun index(k: String) = if (d.isNull(k)) null else d.optInt(k)
+        val sel = org.phoenicx.nova.data.PlaySelection(
+            mediaSourceId = if (d.isNull("MediaSourceId")) null else d.optString("MediaSourceId").takeIf { it.isNotBlank() },
+            audioIndex = index("AudioStreamIndex"), subtitleIndex = index("SubtitleStreamIndex"),
+        ).takeIf { it.mediaSourceId != null || it.audioIndex != null || it.subtitleIndex != null }
+        val ticks = if (d.isNull("StartPositionTicks")) 0 else d.optLong("StartPositionTicks", 0)
+        // This PC is in a watch party: it starts for the whole group
+        if (org.phoenicx.nova.syncplay.SyncPlay.inGroup) org.phoenicx.nova.syncplay.SyncPlay.startFromPhone(id)
+        else PlayerActivity.start(null, id, ticks, sel)
     }
 
     private fun general(name: String, args: JSONObject) {
@@ -199,7 +218,9 @@ object TvRemote {
             "ToggleMute" -> volume(0xAD)
             "GoHome" -> { PlayerHost.close(); home.intValue++ }
             "GoToSearch" -> { PlayerHost.close(); org.phoenicx.nova.search.VoiceSearch.open() }
-            "SendString" -> args.optString("String").trim().take(120).takeIf { it.isNotEmpty() }?.let { q ->
+            // A playlist sent from the phone (Settings → IPTV M3U)
+            "SendString" -> if (args.optString("PhoenixaPlaylist").isNotBlank()) org.phoenicx.nova.live.LiveTv.fromPhone(args.optString("PhoenixaPlaylist"), args.optString("PhoenixaPlaylistName"))
+            else args.optString("String").trim().take(120).takeIf { it.isNotEmpty() }?.let { q ->
                 PlayerHost.close(); org.phoenicx.nova.search.VoiceSearch.open(q)
             }
             "DisplayContent" -> args.optString("ItemId").takeIf { it.isNotBlank() }?.let { PlayerHost.close(); MainScreen.pendingOpen.value = it }
