@@ -29,7 +29,7 @@ function Shot($name) {
 # 0. As an ordinary person, not an administrator (as on most computers)
 function Plain($what) { runas /trustlevel:0x20000 $what | Out-Null; Start-Sleep 5; foreach ($i in 1..60) { if (-not (Get-Process PHOENIXA-Windows-Setup*, msiexec -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne 0 })) { break }; Start-Sleep 2 }; Start-Sleep 2 }
 if ($OldMsi -and (Test-Path $OldMsi)) {
-  Plain "msiexec /i $OldMsi /qn"
+  Start-Process msiexec "/i `"$OldMsi`" /qn" -Wait   # (that one needed an administrator)
   "INSTALLTEST   ordinary person, old MSI: entries $(@(Entries).Count) in $((Entries).PSParentPath), exe $(Test-Path "$data\PHOENIXA.exe")"
   New-Item -ItemType Directory -Force "$data\downloads\film" | Out-Null; Set-Content "$data\downloads\film\a.mkv" "film"
 }
