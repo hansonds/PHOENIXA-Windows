@@ -179,6 +179,12 @@ begin
       for I := 0 to GetArrayLength(Values) - 1 do
         RegDeleteValue(HKCU, 'Software\Microsoft\Installer\UpgradeCodes\' + Values[I], P);
   end;
+  { Its entry belongs to the administrator: Windows asks once for permission. Without it only that entry stays in the list }
+  if not Gone and not WizardSilent() then begin
+    if ShellExec('runas', ExpandConstant('{cmd}'), '/C msiexec /x ' + Key + ' /qn /norestart & reg delete "HKLM\' + UninstallKey + '\' + Key + '" /f /reg:64 & reg delete "HKLM\Software\Classes\Installer\Products\' + P + '" /f /reg:64',
+      '', SW_HIDE, ewWaitUntilTerminated, Code) then Log('With permission: ' + IntToStr(Code)) else Log('No permission given');
+    ClearFolder(Place);
+  end;
 end;
 
 function FindOld(Root: Integer; Remove: Boolean): Boolean;

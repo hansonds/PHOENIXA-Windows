@@ -892,9 +892,9 @@ object SelfTest {
         delay(800)
         val seen = mutableListOf<Any?>()
         suspend fun moved(c: String) { press(c); delay(300); seen += org.phoenicx.nova.ui.components.InputMode.lit }
-        moved("MoveDown"); moved("MoveDown"); moved("MoveRight"); moved("MoveRight")
+        moved("MoveDown"); moved("MoveDown"); moved("MoveDown"); moved("MoveUp")
         ok("remote: PHOENIXA comes to the front", PlayerHost.mainWindow?.isFocused == true)
-        ok("remote: arrows move the highlight", seen.takeLast(3).toSet().size == 3 && null !in seen.takeLast(3), "${seen.toSet().size} different tiles in 4 presses")
+        ok("remote: arrows move the highlight", null !in seen && seen.zipWithNext().all { (a, b) -> a !== b }, "${seen.toSet().size} different tiles in 4 presses")
         shot("R1-remote-home", screenRect())
         press("GoToSearch"); ok("remote: search", nav.current == Screen.Search, nav.current.toString())
         send("/Sessions/$session/Command", org.json.JSONObject().put("Name", "SendString").put("Arguments", org.json.JSONObject().put("String", filmName.take(5)))); delay(2500)

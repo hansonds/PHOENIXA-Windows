@@ -26,6 +26,21 @@ function Shot($name) {
   $s = New-Object IO.MemoryStream; $i.Save($s, [System.Drawing.Imaging.ImageFormat]::Jpeg); $t = [Convert]::ToBase64String($s.ToArray())
   $n = [math]::Ceiling($t.Length / 8000); for ($k = 0; $k -lt $n; $k++) { "SHOT|$name|$k|$n|" + $t.Substring($k * 8000, [math]::Min(8000, $t.Length - $k * 8000)) }
 }
+# 0. As an ordinary person, not an administrator (as on most computers)
+function Plain($what) { runas /trustlevel:0x20000 $what | Out-Null; Start-Sleep 5; foreach ($i in 1..60) { if (-not (Get-Process PHOENIXA-Windows-Setup*, msiexec -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -ne 0 })) { break }; Start-Sleep 2 }; Start-Sleep 2 }
+if ($OldMsi -and (Test-Path $OldMsi)) {
+  Plain "msiexec /i $OldMsi /qn"
+  "INSTALLTEST   ordinary person, old MSI: entries $(@(Entries).Count) in $((Entries).PSParentPath), exe $(Test-Path "$data\PHOENIXA.exe")"
+  New-Item -ItemType Directory -Force "$data\downloads\film" | Out-Null; Set-Content "$data\downloads\film\a.mkv" "film"
+}
+$log = "$env:RUNNER_TEMP\plain.log"
+Plain "$Setup /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=$log"
+Get-Content $log -ErrorAction SilentlyContinue | Select-String "User privileges|Old PHOENIXA|Kept aside|Clearing|Could not|rror|succeeded" | Where-Object { $_ -notmatch "Dest filename" } | ForEach-Object { "INSTALLTEST   $_" }
+Ok "ordinary person: installed" (Test-Path "$new\PHOENIXA.exe") "$(@(Entries).Count) entries"
+Ok "ordinary person: the older version is gone" (-not (Test-Path "$data\PHOENIXA.exe") -and (-not $OldMsi -or -not (Test-Path $OldMsi) -or (Test-Path "$data\downloads\film\a.mkv")))
+Plain "$new\unins000.exe /VERYSILENT /SUPPRESSMSGBOXES"; Start-Sleep 5
+Ok "ordinary person: removed" (-not (Test-Path "$new\PHOENIXA.exe"))
+if ($OldMsi -and (Test-Path $OldMsi)) { Start-Process msiexec "/x `"$OldMsi`" /qn" -Wait; "INSTALLTEST   entries now $(@(Entries).Count)" }
 # 1. Over the older MSI version, with downloads in its folder
 if ($OldMsi -and (Test-Path $OldMsi)) {
   foreach ($broken in $false, $true) {
