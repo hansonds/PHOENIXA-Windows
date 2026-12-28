@@ -159,7 +159,7 @@ begin
 end;
 
 procedure RemoveOld(Root: Integer; Key: String);
-var Place: String; Code, I: Integer; P: String; Values: TArrayOfString;
+var Place: String; Code, I: Integer; P: String; Values: TArrayOfString; Gone: Boolean;
 begin
   RegQueryStringValue(Root, UninstallKey + '\' + Key, 'InstallLocation', Place);
   Code := Run(ExpandConstant('{sys}\msiexec.exe'), '/x ' + Key + ' /qn /norestart REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable');
@@ -168,8 +168,11 @@ begin
   { It couldn't: without it, then }
   ClearFolder(Place);
   P := Packed(Key);
-  if (Root = HKCU) and (P <> '') then begin
-    RegDeleteKeyIncludingSubkeys(HKCU, UninstallKey + '\' + Key);
+  { (For one person's installation the entry can be in either place) }
+  RegDeleteKeyIncludingSubkeys(Root, UninstallKey + '\' + Key);
+  Gone := not RegKeyExists(Root, UninstallKey + '\' + Key);
+  Log('Old PHOENIXA: its entry in Windows'' list removed: ' + IntToStr(Ord(Gone)));
+  if P <> '' then begin
     RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Microsoft\Installer\Products\' + P);
     RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Microsoft\Installer\Features\' + P);
     if RegGetSubkeyNames(HKCU, 'Software\Microsoft\Installer\UpgradeCodes', Values) then

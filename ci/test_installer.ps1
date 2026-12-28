@@ -30,7 +30,7 @@ function Shot($name) {
 if ($OldMsi -and (Test-Path $OldMsi)) {
   foreach ($broken in $false, $true) {
     $how = if ($broken) { "damaged older version" } else { "older version" }
-    $p = Start-Process msiexec "/i `"$OldMsi`" /qn" -PassThru -Wait; "INSTALLTEST   old MSI: exit $($p.ExitCode), entries $(@(Entries).Count), exe $(Test-Path "$data\PHOENIXA.exe")"
+    $p = Start-Process msiexec "/i `"$OldMsi`" /qn" -PassThru -Wait; "INSTALLTEST   old MSI: exit $($p.ExitCode), entries $(@(Entries).Count) in $((Entries).PSParentPath), exe $(Test-Path "$data\PHOENIXA.exe")"
     New-Item -ItemType Directory -Force "$data\downloads\film" | Out-Null; Set-Content "$data\downloads\film\a.mkv" "film"
     if ($broken) {
       # Its uninstall can't work any more: the kept package is gone
@@ -71,8 +71,8 @@ $ws = New-Object -ComObject WScript.Shell
 $t = Get-Process | Where-Object { $_.MainWindowTitle -like "*PHOENIXA*" } | Select-Object -First 1
 if ($t) { $null = $ws.AppActivate($t.Id) }; Start-Sleep 1; Shot "I1-welcome"
 foreach ($n in "I2-folder", "I3-tasks", "I4-ready") { $ws.SendKeys("{ENTER}"); Start-Sleep 2; Shot $n }
-$ws.SendKeys("{ENTER}"); Start-Sleep 4; Shot "I5-installing"
-foreach ($i in 1..40) { if ((Get-Process | Where-Object { $_.MainWindowTitle -like "*PHOENIXA*" }) -and (Test-Path "$new\unins000.exe")) { break }; Start-Sleep 2 }; Start-Sleep 4
+$ws.SendKeys("{ENTER}"); Start-Sleep 3; Shot "I5-installing"
+foreach ($i in 1..40) { if ((Get-Process | Where-Object { $_.MainWindowTitle -like "*PHOENIXA*" }) -and (Test-Path "$new\unins000.exe")) { break }; Start-Sleep 2 }; Start-Sleep 15
 Shot "I6-finished"; $ws.SendKeys("{ENTER}"); Start-Sleep 14; Shot "I7-started"
 Ok "by hand" ((Test-Path "$new\PHOENIXA.exe") -and $null -ne (Get-Process PHOENIXA -ErrorAction SilentlyContinue))
 Get-Process PHOENIXA -ErrorAction SilentlyContinue | Stop-Process -Force

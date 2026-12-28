@@ -948,7 +948,7 @@ object SelfTest {
         ok("14 languages", i18n.languages.size == 14 && miss.isEmpty(), miss.joinToString { it.code })
         nav.reset(Screen.Home); delay(2500)
         i18n.choose("ml"); season.choose(org.phoenicx.nova.season.Region.Kerala)
-        season.startTrial(org.phoenicx.nova.season.Fest.Onam, nav); delay(3500); shot("F1-home-onam-malayalam")
+        season.startTrial(org.phoenicx.nova.season.Fest.Onam, nav); delay(1500); mouseTo(0.5, 0.7); robot.mouseWheel(-60); delay(2000); shot("F1-home-onam-malayalam")
         season.endTrial(nav); delay(2000); ok("after the preview: back on the list", nav.current == Screen.Seasons); shot("F2-festival-list")
         nav.tab(Screen.Settings); delay(2500); shot("F3-settings-malayalam")
         i18n.choose("de"); delay(1500); shot("F4-settings-german")
