@@ -481,6 +481,11 @@ object SelfTest {
             if (kotlin.math.abs(d - goal) < 3_000) break
             delay(2_000)
         }
+        if (kotlin.math.abs(d - goal) >= 3_000) {
+            // The server didn't take it: PHOENIXA keeps it here and sends it again
+            log("this PC noted ${org.phoenicx.nova.data.WatchPosition.lastMs(movie.id)} ms; sent again: ${org.phoenicx.nova.data.WatchPosition.syncNow()}")
+            delay(3_000); d = savedAt(movie.id)
+        }
         ok("a jump right after resuming goes on from there, and is saved", goal > a + 250_000 && kotlin.math.abs(d - goal) < 3_000, "jumped to $goal ms, server has $d ms")
     }
 
