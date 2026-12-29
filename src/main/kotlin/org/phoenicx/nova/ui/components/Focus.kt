@@ -113,9 +113,9 @@ fun FocusSurface(
                 known?.let { shared.update(token, it) }
             }
             else if (tv && decorate) { glare.snapTo(-0.6f); glare.animateTo(1.6f, tween(750, easing = FastOutSlowInEasing)) }
-        } else if (useShared) shared!!.release(token)
+        } else { if (InputMode.lit === token) InputMode.lit = null; if (useShared) shared!!.release(token) }
     }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { shared?.release(token, gone = true) } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (InputMode.lit === token) InputMode.lit = null; shared?.release(token, gone = true) } }
 
     Box(
         modifier
@@ -287,6 +287,14 @@ fun GridFocusEffect(gf: GridFocus, ready: Boolean, scrollTo: suspend (Int) -> Un
  * whichever it was, so the mouse and the keyboard never show two highlights at once.
  */
 object InputMode {
+    private var lastAt: java.awt.Point? = null
+    /** The mouse was really moved (Windows also reports a move when only the window or the page under it has changed) */
+    fun moved(at: java.awt.Point) {
+        val l = lastAt
+        if (l != null && l.distance(at) < 2.0) return
+        lastAt = at; keyboard = false
+    }
+
     /** What is highlighted now (for the developer self-test) */
     var lit: Any? = null
     var keyboard by mutableStateOf(false)
@@ -307,8 +315,9 @@ fun DesktopRow(state: androidx.compose.foundation.lazy.LazyListState, content: @
     val d = androidx.compose.ui.platform.LocalDensity.current
     val edge = with(d) { 110.dp.toPx() }
     // Edge gliding: a smooth, frame-by-frame scroll while the pointer rests near an edge
-    LaunchedEffect(zone != 0f) {
-        if (zone == 0f) return@LaunchedEffect
+    // (Only while the mouse is what's being used: a mouse that lies still must not carry the highlight of the arrow keys away)
+    LaunchedEffect(zone != 0f, InputMode.keyboard) {
+        if (zone == 0f || InputMode.keyboard) return@LaunchedEffect
         var last = 0L
         var speed = 0f
         while (zone != 0f) {

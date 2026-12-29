@@ -105,7 +105,8 @@ fun main() {
     java.awt.Toolkit.getDefaultToolkit().addAWTEventListener({ e ->
         when (e) {
             is java.awt.event.MouseEvent -> {
-                if (e.id == java.awt.event.MouseEvent.MOUSE_MOVED || e.id == java.awt.event.MouseEvent.MOUSE_PRESSED) InputMode.keyboard = false
+                if (e.id == java.awt.event.MouseEvent.MOUSE_MOVED) InputMode.moved(e.locationOnScreen)
+                if (e.id == java.awt.event.MouseEvent.MOUSE_PRESSED) InputMode.keyboard = false
                 if (e.id == java.awt.event.MouseEvent.MOUSE_RELEASED && e.button == 4) BackDispatcher.dispatch()
             }
         }

@@ -907,7 +907,11 @@ object SelfTest {
         delay(800)
         val seen = mutableListOf<Any?>()
         suspend fun moved(c: String) { press(c); delay(300); seen += org.phoenicx.nova.ui.components.InputMode.lit }
+        // The mouse lies still at the right edge, where rows glide on under it
+        mouseTo(0.97, 0.45); delay(600)
         moved("MoveDown"); moved("MoveDown"); moved("MoveDown"); moved("MoveUp")
+        delay(2500); val stays = org.phoenicx.nova.ui.components.InputMode.lit
+        ok("remote: a still mouse doesn't carry the highlight away", stays != null && stays === seen.last())
         ok("remote: PHOENIXA comes to the front", PlayerHost.mainWindow?.isFocused == true)
         ok("remote: arrows move the highlight", null !in seen && seen.zipWithNext().all { (a, b) -> a !== b }, "${seen.toSet().size} different tiles in 4 presses")
         shot("R1-remote-home", screenRect())
