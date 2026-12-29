@@ -108,6 +108,9 @@ jobs:
             "#EXTINF:-1 group-title=`"Malayalam`",Old MPEG-2", "$u/old.ts",
             "#EXTINF:-1 group-title=`"Malayalam`",Gone", "$u/gone.ts",
             "#EXTINF:-1 group-title=`"Sports`",Sports, Live", "#EXTVLCOPT:http-user-agent=Test", "$u/one.m3u8",
+            "#EXTINF:-1 group-title=`"Malayalam News`",N1", "$u/old.ts", "#EXTINF:-1 group-title=`"Kids`",K1", "$u/old.ts",
+            "#EXTINF:-1 group-title=`"Tamil`",T1", "$u/old.ts", "#EXTINF:-1 group-title=`"Hindi`",H1", "$u/old.ts",
+            "#EXTINF:-1 group-title=`"Movies`",M1", "$u/old.ts", "#EXTINF:-1 group-title=`"Anything`",A1", "$u/old.ts",
             "#EXTINF:-1,No group", "$u/old.ts") -join "`n"))
           "FF=$ff" | Out-File $env:GITHUB_ENV -Append
 

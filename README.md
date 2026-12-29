@@ -58,6 +58,7 @@ Everything the Android app has, the Windows way:
 - A playlist on your phone can be sent to the PC with **Send to TV**. PHOENIXA comes with no playlist and no channels; use only playlists you're entitled to use.
 
 ### Your phone as the remote
+- **Type with the phone's keyboard:** press OK on a text box (or Search) on the phone's remote, and every letter you type appears on the PC at once.
 - With the same profile on both, the PC is a TV for the Android app: **Use as remote**, **Play on TV** and **Continue on TV** work with it.
 
 ### Player

@@ -236,6 +236,11 @@ class ServerAdmin(private val api: JellyfinApi) {
             "&ReplaceAllMetadata=$fullMetadata&ReplaceAllImages=$fullMetadata")
     }
 
+    /** Looks again for what titles don't have yet; what they have stays (Jellyfin's "Search for missing metadata") */
+    suspend fun findMissing(itemId: String) {
+        send("POST", "/Items/${enc(itemId)}/Refresh?Recursive=true&MetadataRefreshMode=FullRefresh&ImageRefreshMode=FullRefresh&ReplaceAllMetadata=false&ReplaceAllImages=false")
+    }
+
     suspend fun scanAll() { send("POST", "/Library/Refresh") }
 
     /** Folders on the server's disk, to pick a library folder */

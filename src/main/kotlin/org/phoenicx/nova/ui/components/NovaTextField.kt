@@ -147,6 +147,17 @@ fun NovaTextField(
         }
     }
 
+    // The phone that is this PC's remote can type here. OK on the phone opens its keyboard
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(focused) { if (!focused) asked = false }
+    val set = androidx.compose.runtime.rememberUpdatedState { t: String -> onValueChange(t) }
+    val done = androidx.compose.runtime.rememberUpdatedState { asked = false; onDone() }
+    androidx.compose.runtime.DisposableEffect(focused, asked) {
+        val f = if (focused) org.phoenicx.nova.remote.TvRemote.Field(label.ifBlank { placeholder }, password, asked, { set.value(it) }, { done.value() }) else null
+        f?.let { org.phoenicx.nova.remote.TvRemote.chosen(it) }
+        onDispose { f?.let { org.phoenicx.nova.remote.TvRemote.left(it) } }
+    }
+
     val shape = RoundedCornerShape(14.dp)
     val boxModifier = Modifier
         .fillMaxWidth()
@@ -215,16 +226,20 @@ fun NovaTextField(
                     }
                     .onPreviewKeyEvent { e ->
                         if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        val phone = org.phoenicx.nova.remote.TvRemote.pressing
                         when (e.key) {
                             // Some keyboards don't delete on their own; delete at the cursor, not at the end
                             Key.Backspace -> { backspace(); true }
                             // Windows: Enter does what the keyboard's Done / Next / Search key does on a phone
-                            Key.Enter, Key.NumPadEnter -> {
+                            Key.Enter, Key.NumPadEnter -> if (phone) { asked = true; true } else {
                                 if (imeAction == ImeAction.Next) finish(next = true) else { finish(next = false); onDone() }
                                 true
                             }
-                            Key.DirectionDown -> if (tv) { finish(next = true); true } else false
-                            Key.DirectionUp -> if (tv) { kb?.hide(); editing = false; true } else false
+                            Key.DirectionDown -> if (tv) { finish(next = true); true } else { fm.moveFocus(FocusDirection.Down); true }
+                            // (With the phone's arrows out of the box; with the keyboard's through the text)
+                            Key.DirectionLeft -> if (phone) { fm.moveFocus(FocusDirection.Left); true } else false
+                            Key.DirectionRight -> if (phone) { fm.moveFocus(FocusDirection.Right); true } else false
+                            Key.DirectionUp -> if (tv) { kb?.hide(); editing = false; true } else { fm.moveFocus(FocusDirection.Up); true }
                             else -> false
                         }
                     },

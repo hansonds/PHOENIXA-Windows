@@ -593,7 +593,21 @@ object SelfTest {
         ok("live: playlists from the server", tv.shared.size == 1 && tv.sources.size == 2, tv.sources.joinToString { "${it.name} (${it.kind})" })
         ok("live: wrong links are refused", tv.add("not a link", "") != null && tv.add("http://127.0.0.1:8097/nothing.m3u", "") != null, "${tv.add("http://127.0.0.1:8097/nothing.m3u", "")}")
         val e = tv.add("http://127.0.0.1:8097/list.m3u", "My list")
-        ok("live: own playlist", e == null && tv.groups?.map { it.name } == listOf("Malayalam", "Sports", "Other"), "$e ${tv.groups?.map { "${it.name} ${it.channels.size}" }}")
+        ok("live: own playlist", e == null && tv.groups?.map { it.name } == listOf("Malayalam", "Sports", "Malayalam News", "Kids", "Tamil", "Hindi", "Movies", "Anything", "Other"), "$e ${tv.groups?.map { "${it.name} ${it.channels.size}" }}")
+        // Once a day: old files go, the pictures seen last stay
+        runCatching {
+            val dir = java.io.File(System.getProperty("java.io.tmpdir"), "phx-clean").apply { deleteRecursively(); mkdirs() }
+            for (k in "abc") for (e in 0..1) java.io.File(dir, "$k.$e").writeText("x")
+            val stray = java.io.File(dir, "z.0").apply { writeText("x"); setLastModified(System.currentTimeMillis() - 3 * 86_400_000L) }
+            java.io.File(dir, "journal").writeText("libcore.io.DiskLruCache\n1\n1\n2\n\n" + "abc".map { "DIRTY $it\nCLEAN $it 1000 60000000\n" }.joinToString("") + "READ a\n")
+            org.phoenicx.nova.data.DailyCleanup.trim(dir)
+            val left = dir.list()!!.sorted(); ok("clean-up: pictures", left == listOf("a.0", "a.1", "journal") && !stray.exists(), "$left")
+            val real = java.io.File(org.phoenicx.nova.platform.AppDirs.cache, "images/journal")
+            log("the real picture list starts with ${runCatching { real.useLines { it.take(5).toList() } }.getOrNull()}")
+            val o = java.io.File(org.phoenicx.nova.platform.AppDirs.cache, "old.tmp").apply { writeText("x"); setLastModified(System.currentTimeMillis() - 3 * 86_400_000L) }
+            val n = java.io.File(org.phoenicx.nova.platform.AppDirs.cache, "new.tmp").apply { writeText("x") }
+            org.phoenicx.nova.data.DailyCleanup.leftovers(); ok("clean-up: old files", !o.exists() && n.exists()); n.delete()
+        }.onFailure { ok("clean-up", false, "$it") }
         nav.push(Screen.Playlists); delay(1800); shot("V0-playlists")
         nav.tab(Screen.LiveTv); delay(2500); shot("V1-live-tv")
         nav.push(Screen.LiveGroup("Malayalam")); delay(2500); shot("V2-live-group")
@@ -673,6 +687,7 @@ object SelfTest {
             app.api.ownPictureChanged(sa.users().first { it.id == app.api.userId }.imageTag)
         }
         ok("profile picture saved", pic.isSuccess && server().optJSONObject("pictures")?.length() == 2, pic.exceptionOrNull()?.toString().orEmpty())
+        runCatching { sa.findMissing("abc") }; ok("look for missing details", "/Items/abc/Refresh" in server().optJSONArray("log").toString())
         mem.tab = 2; delay(4000); shot("U1-users")
         t.open = "user:$uid"; delay(3000); shot("U2-user-picture")
         ok("profile picture removed", runCatching { sa.removeUserPicture(uid) }.isSuccess && server().optJSONObject("pictures")?.length() == 1)
@@ -897,6 +912,18 @@ object SelfTest {
         ok("remote: arrows move the highlight", null !in seen && seen.zipWithNext().all { (a, b) -> a !== b }, "${seen.toSet().size} different tiles in 4 presses")
         shot("R1-remote-home", screenRect())
         press("GoToSearch"); ok("remote: search", nav.current == Screen.Search, nav.current.toString())
+        // The phone's keyboard: the box is known there, OK opens it, letters and Done arrive, arrows leave the box
+        val tr = org.phoenicx.nova.remote.TvRemote
+        suspend fun told(): String { delay(1500); val a = runCatching { org.json.JSONArray(api.raw("GET", "/Sessions?controllableByUserId=$me&activeWithinSeconds=1800").second) }.getOrNull() ?: return "?"
+            return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.firstOrNull { it.optString("Id") == session }?.optJSONObject("Capabilities")?.optString("AppStoreUrl").orEmpty() }
+        suspend fun words(k: String, v: String) = send("/Sessions/$session/Command", org.json.JSONObject().put("Name", "SendString").put("Arguments", org.json.JSONObject().put("String", "").put(k, v)))
+        val before = told(); ok("phone keyboard: the search box is known", before.startsWith("phoenixa-typing|0|0|"), before)
+        press("Select"); val after = told(); ok("phone keyboard: OK opens it", after.startsWith("phoenixa-typing|1|0|"), after)
+        words("PhoenixaText", "the"); delay(2500); ok("phone keyboard: letters arrive", nav.searchQuery == "the", nav.searchQuery)
+        words("PhoenixaDone", "true"); ok("phone keyboard: done", tr.fieldForTest?.editing != true)
+        press("MoveDown"); delay(400); val gone = told(); ok("remote: down leaves the box", tr.fieldForTest == null && gone.isEmpty(), "$gone ${nav.searchResults.size} results")
+        shot("R4-remote-results", screenRect())
+        press("GoToSearch"); delay(600); ok("remote: search goes back to the box", tr.fieldForTest != null)
         send("/Sessions/$session/Command", org.json.JSONObject().put("Name", "SendString").put("Arguments", org.json.JSONObject().put("String", filmName.take(5)))); delay(2500)
         ok("remote: typed on the phone", nav.current == Screen.Search && nav.searchQuery == filmName.take(5), nav.searchQuery); shot("R2-remote-search", screenRect())
         press("Back"); ok("remote: back", nav.current != Screen.Search, nav.current.toString())

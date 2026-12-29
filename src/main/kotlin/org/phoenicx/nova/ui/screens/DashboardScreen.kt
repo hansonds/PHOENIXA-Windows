@@ -999,6 +999,7 @@ private fun TorviaLibrary(st: TorviaEdit) {
         var plan by remember { mutableStateOf<org.json.JSONObject?>(null) }
         val keySt = rememberStatus()
         val checkSt = rememberStatus()
+        val missSt = rememberStatus()
         var steps by remember { mutableStateOf<List<org.json.JSONObject>>(emptyList()) }
         LaunchedEffect(st.saved) { plan = runCatching { st.api.testKey() }.getOrNull() }
 
@@ -1097,6 +1098,35 @@ private fun TorviaLibrary(st: TorviaEdit) {
             ToggleRow(tr("A folder for each TorBox tag"), tr("Each tag (e.g. movies, cinema, tv-shows) can be its own library. Keep movies and series in different tags."), st.b("FoldersByTag")) { st.set("FoldersByTag", it) }
             ToggleRow(tr("Usenet downloads"), "", st.b("IncludeUsenet")) { st.set("IncludeUsenet", it) }
             ToggleRow(tr("Web downloads"), "", st.b("IncludeWebDownloads")) { st.set("IncludeWebDownloads", it) }
+
+            // (Torvia 3.0.0 and later)
+            if (st.cfg?.has("FillTrailers") == true) {
+                Label(tr("Missing details"))
+                Text(tr("When Jellyfin finds none, Torvia looks on TMDB in the title's own language, English and other languages. For all your movie and TV libraries."), style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.padding(start = 4.dp))
+                ToggleRow(tr("Trailers"), "", st.b("FillTrailers")) { st.set("FillTrailers", it) }
+                ToggleRow(tr("Posters"), "", st.b("FillPosters")) { st.set("FillPosters", it) }
+                ToggleRow(tr("Backdrops"), "", st.b("FillBackdrops")) { st.set("FillBackdrops", it) }
+                ToggleRow(tr("Logos"), "", st.b("FillLogos")) { st.set("FillLogos", it) }
+                // (Torvia 3.0.1 and later)
+                if (st.cfg?.has("FillBestRated") == true) ToggleRow(
+                    tr("Indian movies and series: best rated picture in any language"),
+                    tr("For movies and series made in Malayalam, Tamil, Hindi, Telugu or Kannada, and the pictures switched on above. Other titles use English. New titles get it by themselves; for the ones you have, use Dashboard → Libraries → {0}.", tr("Refresh all details & pictures")),
+                    st.b("FillBestRated"),
+                ) { st.set("FillBestRated", it) }
+                if (st.s("TmdbApiKey").isBlank()) Note(tr("Needs the TMDB API key under Search & Add."), false)
+                Text(tr("Nothing you already have is replaced. New titles are done by themselves."), style = NovaType.Label.copy(fontSize = 12.sp), color = Nova.TextFaint, modifier = Modifier.padding(start = 4.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // (Above the button: below it the phone's bar can cover the answer)
+                    StatusLine(missSt)
+                    NovaButton(tr("Look for the titles you have"), Icons.Outlined.ImageSearch, compact = true) {
+                        val mine = listOf("FillTrailers", "FillPosters", "FillBackdrops", "FillLogos", "FillBestRated", "TmdbApiKey")
+                        if (mine.any { st.changes.containsKey(it) }) { missSt.note = tr("Save your changes first.") to false; return@NovaButton }
+                        scope.act(missSt, tr("Started. With many titles it can take a while.")) {
+                            full.libraries().filter { it.type in setOf(null, "movies", "tvshows", "mixed") }.forEach { full.findMissing(it.itemId) }
+                        }
+                    }
+                }
+            }
 
             Label(tr("Name fixes"))
             Text(tr("Only needed when a title comes out wrong. One per line:  text in the TorBox name = Title (Year)"), style = NovaType.Label, color = Nova.TextDim, modifier = Modifier.padding(start = 4.dp))

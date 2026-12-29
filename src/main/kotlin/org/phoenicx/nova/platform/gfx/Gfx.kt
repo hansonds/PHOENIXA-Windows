@@ -11,6 +11,7 @@ import org.jetbrains.skia.Rect
 import org.jetbrains.skia.SamplingMode
 import org.jetbrains.skia.Surface
 import androidx.compose.ui.graphics.asSkiaPath
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -22,6 +23,7 @@ class Bitmap private constructor(val width: Int, val height: Int) {
     enum class Config { ARGB_8888 }
     internal val surface: Surface = Surface.makeRasterN32Premul(width, height)
     internal val image: Image by lazy { surface.makeImageSnapshot() }
+    fun asImageBitmap(): androidx.compose.ui.graphics.ImageBitmap = image.toComposeImageBitmap()
     companion object { @Suppress("UNUSED_PARAMETER") fun createBitmap(w: Int, h: Int, c: Config) = Bitmap(maxOf(1, w), maxOf(1, h)) }
 }
 
@@ -44,18 +46,33 @@ class Matrix {
     internal fun skia() = Matrix33(a, b, c, d, e, f, 0f, 0f, 1f)
 }
 
-object Shader { enum class TileMode { CLAMP } }
+open class Shader internal constructor(internal val skia: org.jetbrains.skia.Shader) { enum class TileMode { CLAMP } }
+private val smooth = GradientStyle(FilterTileMode.CLAMP, true, null)
+private fun even(n: Int) = FloatArray(n) { it / (n - 1f) }
 
 @Suppress("UNUSED_PARAMETER")
-class RadialGradient(x: Float, y: Float, r: Float, from: Int, to: Int, mode: Shader.TileMode) {
-    internal val skia = org.jetbrains.skia.Shader.makeRadialGradient(x, y, r, intArrayOf(from, to), floatArrayOf(0f, 1f), GradientStyle(FilterTileMode.CLAMP, true, null))
+class LinearGradient(x1: Float, y1: Float, x2: Float, y2: Float, colors: IntArray, at: FloatArray?, mode: TileMode) :
+    Shader(org.jetbrains.skia.Shader.makeLinearGradient(x1, y1, x2, y2, colors, at ?: even(colors.size), smooth)) {
+    constructor(x1: Float, y1: Float, x2: Float, y2: Float, from: Int, to: Int, mode: TileMode) : this(x1, y1, x2, y2, intArrayOf(from, to), null, mode)
+}
+
+class RectF(val left: Float, val top: Float, val right: Float, val bottom: Float)
+
+/** Is there a font on this PC with this letter? */
+fun hasGlyph(c: Char): Boolean =
+    runCatching { org.jetbrains.skia.FontMgr.default.matchFamilyStyleCharacter(null, org.jetbrains.skia.FontStyle.NORMAL, null, c.code) != null }.getOrDefault(false)
+
+@Suppress("UNUSED_PARAMETER")
+class RadialGradient(x: Float, y: Float, r: Float, colors: IntArray, at: FloatArray?, mode: TileMode) :
+    Shader(org.jetbrains.skia.Shader.makeRadialGradient(x, y, r, colors, at ?: even(colors.size), smooth)) {
+    constructor(x: Float, y: Float, r: Float, from: Int, to: Int, mode: TileMode) : this(x, y, r, intArrayOf(from, to), null, mode)
 }
 
 class Paint(flags: Int = 0) {
     enum class Style { FILL, STROKE }
     enum class Cap { ROUND }
     enum class Join { ROUND }
-    internal val skia = org.jetbrains.skia.Paint().apply { isAntiAlias = flags and ANTI_ALIAS_FLAG != 0 }
+    internal val skia = org.jetbrains.skia.Paint().apply { isAntiAlias = flags and ANTI_ALIAS_FLAG != 0; isDither = flags and DITHER_FLAG != 0 }
     var color: Int by skia::color
     var alpha: Int by skia::alpha
     var strokeWidth: Float by skia::strokeWidth
@@ -65,9 +82,9 @@ class Paint(flags: Int = 0) {
         set(v) { field = v; skia.strokeCap = PaintStrokeCap.ROUND }
     var strokeJoin: Join? = null
         set(v) { field = v; skia.strokeJoin = PaintStrokeJoin.ROUND }
-    var shader: RadialGradient? = null
+    var shader: Shader? = null
         set(v) { field = v; skia.shader = v?.skia }
-    companion object { const val ANTI_ALIAS_FLAG = 1; const val FILTER_BITMAP_FLAG = 2 }
+    companion object { const val ANTI_ALIAS_FLAG = 1; const val FILTER_BITMAP_FLAG = 2; const val DITHER_FLAG = 4 }
 }
 
 class Path(internal val skia: org.jetbrains.skia.Path = org.jetbrains.skia.Path()) {
@@ -91,6 +108,7 @@ class Canvas(private val g: org.jetbrains.skia.Canvas) {
     fun drawCircle(x: Float, y: Float, r: Float, paint: Paint) { g.drawCircle(x, y, r, paint.skia) }
     fun drawLine(x1: Float, y1: Float, x2: Float, y2: Float, paint: Paint) { g.drawLine(x1, y1, x2, y2, paint.skia) }
     fun drawRect(l: Float, t: Float, r: Float, b: Float, paint: Paint) { g.drawRect(Rect.makeLTRB(l, t, r, b), paint.skia) }
+    fun drawArc(r: RectF, from: Float, sweep: Float, center: Boolean, paint: Paint) { g.drawArc(r.left, r.top, r.right, r.bottom, from, sweep, center, paint.skia) }
     fun drawBitmap(b: Bitmap, x: Float, y: Float, paint: Paint) { image(b, x, y, paint) }
     fun drawBitmap(b: Bitmap, m: Matrix, paint: Paint) { g.save(); g.concat(m.skia()); image(b, 0f, 0f, paint); g.restore() }
     private fun image(b: Bitmap, x: Float, y: Float, paint: Paint) {

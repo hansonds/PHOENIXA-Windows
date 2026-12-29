@@ -504,7 +504,7 @@ class JellyfinApi(private val prefs: Prefs) {
 
     suspend fun search(term: String): List<Item> = getItems(
         "/Items?userId=$userId&SearchTerm=${enc(term)}&Recursive=true&IncludeItemTypes=Movie,Series,Episode&Limit=60&Fields=$fields$imgParams"
-    )
+    ).distinctBy { it.id } // (the same title twice would stop the page)
 
     suspend fun setFavorite(id: String, fav: Boolean) {
         call(if (fav) "POST" else "DELETE", "/UserFavoriteItems/$id?userId=$userId")

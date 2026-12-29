@@ -42,7 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
@@ -222,6 +221,7 @@ fun LiveTvScreen(nav: Navigator) {
     LaunchedEffect(LiveTv.source?.key) { LiveTv.open() }
     LaunchedEffect(Unit) { LiveTv.askServer() }
     val groups = LiveTv.groups
+    val looks = remember(groups, org.phoenicx.nova.i18n.I18n.code) { groupLooks(groups.orEmpty().map { it.name }) }
     val gf = rememberGridFocus(nav, "live")
     val grid = rememberLazyGridState()
     GridFocusEffect(gf, !groups.isNullOrEmpty()) { grid.scrollToItem(it.coerceIn(0, (groups?.size ?: 1) - 1)) }
@@ -257,17 +257,11 @@ fun LiveTvScreen(nav: Navigator) {
                         onClick = { nav.gridPos.remove("live:" + g.name); nav.push(Screen.LiveGroup(g.name)) }, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
                         shape = RoundedCornerShape(16.dp), focusRequester = gf.req(i), onFocused = { gf.focused(i) },
                     ) { focused ->
-                        // PHOENIXA's own colours, a little different from tile to tile
-                        val turn = listOf(0.42f to 0.16f, 0.30f to 0.30f, 0.18f to 0.42f)[i % 3]
-                        Box(
-                            Modifier.fillMaxSize().background(Nova.Surface)
-                                .background(Brush.linearGradient(listOf(Nova.Cyan.copy(alpha = turn.first + if (focused) 0.25f else 0f), Nova.Violet.copy(alpha = turn.second + if (focused) 0.25f else 0f))))
-                                .border(1.dp, Nova.Stroke, RoundedCornerShape(16.dp)).padding(12.dp),
-                        ) {
-                            Icon(Icons.Outlined.LiveTv, null, tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.align(Alignment.TopEnd).size(20.dp))
-                            Column(Modifier.align(Alignment.BottomStart)) {
+                        Box(Modifier.fillMaxSize().border(1.dp, looks[i].color.copy(alpha = 0.4f), RoundedCornerShape(16.dp))) {
+                            GroupArt(looks[i], focused, i)
+                            Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
                                 Text(g.name, style = NovaType.Section, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(channelCount(g.channels.size), style = NovaType.Label, color = Color.White.copy(alpha = 0.75f), maxLines = 1)
+                                Text(channelCount(g.channels.size), style = NovaType.Label, color = Color.White.copy(alpha = 0.8f), maxLines = 1)
                             }
                         }
                     }

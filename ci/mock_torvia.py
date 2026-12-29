@@ -8,7 +8,7 @@ PID = "d793e3f9364f46409ebb7c807bfcb90e"
 UID = "0123456789abcdef0123456789abcdef"
 CONFIG = {
     "TorBoxApiKey": "tb-secret-key", "PublicServerUrl": "", "LibraryPath": "", "SyncIntervalMinutes": 180,
-    "NearestServerPerViewer": True, "TimeZone": "Asia/Kolkata", "IncludeUsenet": True, "IncludeWebDownloads": False,
+    "NearestServerPerViewer": True, "TimeZone": "Asia/Kolkata", "IncludeUsenet": True, "FillTrailers": True, "FillPosters": True, "FillBackdrops": False, "FillLogos": True, "FillBestRated": False, "IncludeWebDownloads": False,
     "DirectToClients": True, "ConvertWhenNeeded": True, "ConfigVersion": 3, "LabelAddsSinceUtc": None,
     "FoldersByTag": True, "NameFixes": "Some.Odd.Name = Real Title (2024)", "SigningSecret": "keep-me-unchanged",
     "TmdbApiKey": "tmdb-key", "TorrentioUrl": "https://torrentio.strem.fun", "TorrentioUrl2": "",

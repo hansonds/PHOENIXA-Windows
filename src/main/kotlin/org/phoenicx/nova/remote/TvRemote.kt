@@ -104,22 +104,45 @@ object TvRemote {
         notBefore = System.currentTimeMillis() + (3000L * tries * tries).coerceAtMost(60_000L)
     }
 
-    /** Tells the server which buttons this PC understands ("MoveUp" is what makes the phone show its remote) */
+    private val saying = kotlinx.coroutines.sync.Mutex()
+    private var newest = 0
+
+    /** Tells the server which buttons this PC understands ("MoveUp" is what makes the phone show its remote), and which text box is chosen */
     private fun introduce() {
-        val can = mutableListOf("MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Select", "Back", "GoHome", "GoToSearch", "SendString", "DisplayContent")
-        if (Os.isWindows) can += listOf("VolumeUp", "VolumeDown", "ToggleMute")
-        val body = JSONObject().put("PlayableMediaTypes", JSONArray(listOf("Video"))).put("SupportedCommands", JSONArray(can)).put("SupportsMediaControl", true)
-        val w = ws
+        val w = ws; val mine = ++newest
         main.launch {
-            // (Without it the phone doesn't find this PC, so it's worth trying again)
-            for (n in 1..5) {
-                if (ws !== w) return@launch
-                val code = runCatching { NovaApp.instance.api.raw("POST", "/Sessions/Capabilities/Full", body).first }.getOrDefault(-1)
-                if (code in 200..299) return@launch
-                delay(3000L * n)
+            // One after another, and only the newest counts
+            saying.withLock {
+                // (Without it the phone doesn't find this PC, so it's worth trying again)
+                for (n in 1..5) {
+                    if (ws !== w || mine != newest) return@launch
+                    val code = runCatching { NovaApp.instance.api.raw("POST", "/Sessions/Capabilities/Full", about()).first }.getOrDefault(-1)
+                    if (code in 200..299) return@launch
+                    delay(3000L * n)
+                }
             }
         }
     }
+
+    private fun about(): JSONObject {
+        val can = mutableListOf("MoveUp", "MoveDown", "MoveLeft", "MoveRight", "Select", "Back", "GoHome", "GoToSearch", "SendString", "DisplayContent")
+        if (Os.isWindows) can += listOf("VolumeUp", "VolumeDown", "ToggleMute")
+        return JSONObject().put("PlayableMediaTypes", JSONArray(listOf("Video"))).put("SupportedCommands", JSONArray(can)).put("SupportsMediaControl", true)
+            // (The one free text of a device that others see: which text box is chosen here, never what's in it)
+            .put("AppStoreUrl", field?.let { "phoenixa-typing|" + (if (it.editing) "1" else "0") + "|" + (if (it.password) "1" else "0") + "|" + it.label } ?: "")
+    }
+
+    // ---- Typing with the phone's keyboard ----
+
+    /** A text box the highlight is on; [editing]: OK was pressed on the phone, so its keyboard should open */
+    class Field(val label: String, val password: Boolean, val editing: Boolean, val set: (String) -> Unit, val done: () -> Unit)
+    private var field: Field? = null
+    val fieldForTest: Field? get() = this@TvRemote.field
+    private var telling: Job? = null
+    private fun tellField(wait: Long) { telling?.cancel(); telling = main.launch { delay(wait); if (ws != null) introduce() } }
+
+    fun chosen(f: Field) { field = f; tellField(150) }
+    fun left(f: Field) { if (field === f) { field = null; tellField(250) } }
 
     private fun heard(m: JSONObject, text: String) {
         when (m.optString("MessageType")) {
@@ -220,6 +243,11 @@ object TvRemote {
             "GoToSearch" -> { PlayerHost.close(); org.phoenicx.nova.search.VoiceSearch.open() }
             // A playlist sent from the phone (Settings → IPTV M3U)
             "SendString" -> if (args.optString("PhoenixaPlaylist").isNotBlank()) org.phoenicx.nova.live.LiveTv.fromPhone(args.optString("PhoenixaPlaylist"), args.optString("PhoenixaPlaylistName"))
+            // Typed on the phone: into the text box that's chosen here
+            else if (args.has("PhoenixaText") || args.has("PhoenixaDone")) field?.let { f ->
+                if (args.has("PhoenixaText")) f.set(args.optString("PhoenixaText").take(4000))
+                if (args.optString("PhoenixaDone") == "true") f.done()
+            }
             else args.optString("String").trim().take(120).takeIf { it.isNotEmpty() }?.let { q ->
                 PlayerHost.close(); org.phoenicx.nova.search.VoiceSearch.open(q)
             }

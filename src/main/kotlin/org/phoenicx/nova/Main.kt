@@ -94,6 +94,7 @@ fun main() {
             .components { add(OkHttpNetworkFetcherFactory(callFactory = { app.api.http })) }
             .memoryCache { MemoryCache.Builder().maxSizePercent(ctx, 0.20).build() }
             .diskCache {
+                org.phoenicx.nova.data.DailyCleanup.pictures(AppDirs.cache.resolve("images"))
                 DiskCache.Builder().directory(AppDirs.cache.resolve("images").toOkioPath()).maxSizeBytes(250L * 1024 * 1024).build()
             }
             .crossfade(250)
@@ -304,6 +305,8 @@ fun NovaRoot() {
     LaunchedEffect(prefs.activeKey, onAppPage) {
         if (onAppPage && app.api.isLoggedIn) org.phoenicx.nova.season.Season.share()
     }
+
+    LaunchedEffect(Unit) { while (true) { org.phoenicx.nova.data.DailyCleanup.opened(); kotlinx.coroutines.delay(3_600_000) } }
 
     // Live TV the server has for this person: at once as last time, then asked now and every few minutes
     remember(prefs.activeKey) { org.phoenicx.nova.live.LiveTv.person(prefs.activeKey); 0 }

@@ -410,8 +410,9 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                                     contentPadding = PaddingValues(horizontal = Lay.side, vertical = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                                 ) {
-                                    items(children.size, key = { i -> children[i].id }) { i ->
-                                        val c = children[i]
+                                    val row = children
+                                    items(row.size, key = { i -> row[i].id }) { i ->
+                                        val c = row[i]
                                         PosterCard(c, onClick = { rememberSpot("children", i); nav.push(Screen.Detail(c.id)) }, width = UiScale.posterWidth, showTitle = true,
                                             focusRequester = backReqFor("children", i))
                                     }
@@ -482,8 +483,9 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                                     contentPadding = PaddingValues(horizontal = Lay.side, vertical = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                                 ) {
-                                    items(extras.size, key = { i -> extras[i].id }) { i ->
-                                        val e = extras[i]
+                                    val row = extras
+                                    items(row.size, key = { i -> row[i].id }) { i ->
+                                        val e = row[i]
                                         Column(Modifier.width(UiScale.landscapeWidth.dp)) {
                                             LandscapeCard(
                                                 e,
@@ -544,8 +546,9 @@ fun DetailScreen(nav: Navigator, itemId: String) {
                                     contentPadding = PaddingValues(horizontal = Lay.side, vertical = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                                 ) {
-                                    items(similar.size, key = { i -> similar[i].id }) { i ->
-                                        val s = similar[i]
+                                    val row = similar
+                                    items(row.size, key = { i -> row[i].id }) { i ->
+                                        val s = row[i]
                                         PosterCard(s, onClick = { rememberSpot("similar", i); nav.push(Screen.Detail(s.id)) }, width = UiScale.posterWidth, showTitle = true,
                                             focusRequester = backReqFor("similar", i))
                                     }
