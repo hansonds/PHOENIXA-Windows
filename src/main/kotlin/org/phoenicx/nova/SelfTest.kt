@@ -51,12 +51,15 @@ object SelfTest {
         val user = System.getenv("PHX_USER")?.takeIf { it.isNotBlank() && System.getenv("PHX_SERVER").orEmpty().isNotBlank() } ?: "demo"
         val pass = System.getenv("PHX_PASS")?.takeIf { System.getenv("PHX_SERVER").orEmpty().isNotBlank() } ?: ""
         kotlinx.coroutines.runBlocking {
-            val r = runCatching {
+            suspend fun into(server: String) = runCatching {
                 val base = app.api.normalizeServer(server)
                 val name = app.api.ping(base)
                 app.api.login(base, user, pass)
                 name
             }
+            var r = into(server)
+            // (The demo server is started afresh now and then: wait a little, then its sister)
+            for (n in 1..6) if (r.isFailure) { log("sign in: ${r.exceptionOrNull()?.message}"); delay(20_000); r = into(if (n < 5 || "demo.jellyfin" !in server) server else server.replace("/stable", "/unstable")) }
             ok("sign in", r.isSuccess, r.getOrNull() ?: r.exceptionOrNull()?.toString().orEmpty())
         }
     }
