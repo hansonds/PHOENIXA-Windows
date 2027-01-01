@@ -63,8 +63,14 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile "$env:RUNNER_TEMP\ff.zip"
-          Expand-Archive "$env:RUNNER_TEMP\ff.zip" "$env:RUNNER_TEMP\ff"
+          # (That file is missing for a while whenever they build a new one)
+          foreach ($n in 1..3) {
+            try {
+              Invoke-WebRequest "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip" -OutFile "$env:RUNNER_TEMP\ff.zip"
+              Expand-Archive "$env:RUNNER_TEMP\ff.zip" "$env:RUNNER_TEMP\ff"; break
+            } catch { "ffmpeg: $_"; Start-Sleep 20 }
+          }
+          if (-not (Test-Path "$env:RUNNER_TEMP\ff")) { choco install ffmpeg-full -y --no-progress | Out-Null; Copy-Item "C:\ProgramData\chocolatey\lib\ffmpeg-full" "$env:RUNNER_TEMP\ff" -Recurse }
           $ff = (Get-ChildItem "$env:RUNNER_TEMP\ff" -Recurse -Filter ffmpeg.exe | Select-Object -First 1).FullName
           $out = "$env:RUNNER_TEMP\clips"; New-Item -ItemType Directory -Force $out | Out-Null
           $hdr = "-color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc"

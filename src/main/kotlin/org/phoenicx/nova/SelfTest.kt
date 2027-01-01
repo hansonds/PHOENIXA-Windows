@@ -494,6 +494,7 @@ object SelfTest {
         val esc = java.awt.event.KeyEvent.VK_ESCAPE
         nav.reset(Screen.Home); nav.push(Screen.Detail(movie.id)); delay(2500)
         for (page in listOf(false, true)) {
+            log("the keys go to ${java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner?.javaClass?.name}")
             val how = if (page) "PHOENIXA itself in full screen" else "the film in full screen"
             if (page) { key(java.awt.event.KeyEvent.VK_F11); delay(1500) }
             PlayerActivity.start(null, movie.id, 0L)

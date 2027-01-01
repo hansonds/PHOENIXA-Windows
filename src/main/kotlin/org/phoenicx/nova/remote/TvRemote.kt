@@ -292,7 +292,7 @@ object TvRemote {
     }
 
     /** The part of a window that Compose hears its keys through */
-    private fun keysOf(c: java.awt.Component): java.awt.Component? {
+    internal fun keysOf(c: java.awt.Component): java.awt.Component? {
         if (c.keyListeners.any { it.javaClass.name.startsWith("androidx.compose") }) return c
         return (c as? java.awt.Container)?.components?.firstNotNullOfOrNull { keysOf(it) }
     }

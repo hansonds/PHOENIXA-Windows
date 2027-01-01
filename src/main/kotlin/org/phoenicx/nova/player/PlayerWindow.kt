@@ -451,6 +451,14 @@ object PlayerHost {
         fullscreen = false
         isOpen = false
         mainWindow?.toFront()
+        // The pages were hidden and Windows forgot which part of the window gets the keys: Esc and the arrows work at once again
+        var tries = 0
+        javax.swing.Timer(60) { e ->
+            val w = mainWindow
+            val keys = w?.let { org.phoenicx.nova.remote.TvRemote.keysOf(it) }
+            if (isOpen || keys == null || keys.isFocusOwner || ++tries > 15) (e.source as javax.swing.Timer).stop()
+            else { if (!w.isFocused) w.requestFocus(); keys.requestFocusInWindow() }
+        }.start()
         // Home and the title page refresh (like coming back from Android's player screen)
         // (once the server knows where the film was left, so Continue watching is right)
         pagesScope.launch {
