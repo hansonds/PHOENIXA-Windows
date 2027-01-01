@@ -496,7 +496,7 @@ object SelfTest {
         for (page in listOf(false, true)) {
             log("the keys go to ${java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner?.javaClass?.name}")
             val how = if (page) "PHOENIXA itself in full screen" else "the film in full screen"
-            if (page) { key(java.awt.event.KeyEvent.VK_F11); delay(1500) }
+            if (page) { key(java.awt.event.KeyEvent.VK_F11); delay(1500); shot("E0-pages-full-screen", screenRect()) }
             PlayerActivity.start(null, movie.id, 0L)
             repeat(60) { if (PlayerHost.controllerForTest?.isPlaying != true) delay(500) }; delay(1500)
             if (!page) { key(java.awt.event.KeyEvent.VK_F); delay(1500) }
@@ -509,6 +509,14 @@ object SelfTest {
             ok("esc: then the page it was started from ($how)", !PlayerHost.isOpen && nav.current == Screen.Detail(movie.id), "${nav.current}")
             shot("E2-page-after-esc-$page", screenRect())
         }
+        // Left with the phone's Back or the player's button, the pages are in full screen again
+        key(java.awt.event.KeyEvent.VK_F11); delay(1500)
+        PlayerActivity.start(null, movie.id, 0L)
+        repeat(60) { if (PlayerHost.controllerForTest?.isPlaying != true) delay(500) }; delay(1000)
+        PlayerHost.close(); delay(2000)
+        ok("full screen pages are still so after a film", PlayerHost.pagesWide && PlayerHost.wide && !PlayerHost.isOpen)
+        shot("E3-pages-full-screen-after", screenRect())
+        key(java.awt.event.KeyEvent.VK_F11); delay(1500); ok("F11 again: the window", !PlayerHost.wide)
         key(esc); delay(1000); ok("esc: and back from there", nav.current == Screen.Home, "${nav.current}")
     }
 

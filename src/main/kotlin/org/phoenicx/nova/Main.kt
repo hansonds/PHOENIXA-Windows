@@ -122,6 +122,11 @@ fun main() {
             size = if (saved != null && saved[4] == 0) DpSize(saved[2].dp, saved[3].dp) else DpSize(1440.dp, 900.dp),
         )
         fun saveBounds() {
+            PlayerHost.beforeFullscreen?.let { (b, max) ->
+                // Closed in full screen: next time the window is as it was before
+                if (b != null || max) prefs.windowBounds = listOf(b?.x ?: 100, b?.y ?: 100, b?.width ?: 1440, b?.height ?: 900, if (max) 1 else 0).joinToString(",")
+                return
+            }
             val max = if (state.placement == WindowPlacement.Floating) 0 else 1
             val p = state.position
             prefs.windowBounds = listOf(
@@ -153,13 +158,10 @@ fun main() {
                     // Esc (and Alt+←): Back, like the remote's Back button. Full screen and nothing to go back to: leave full screen
                     e.key == Key.Escape || (e.key == Key.DirectionLeft && e.isAltPressed) -> {
                         if (BackDispatcher.dispatch()) true
-                        else if (state.placement == WindowPlacement.Fullscreen) { state.placement = WindowPlacement.Maximized; true }
+                        else if (PlayerHost.pagesWide) { PlayerHost.togglePages(); true }
                         else false
                     }
-                    e.key == Key.F11 -> {
-                        state.placement = if (state.placement == WindowPlacement.Fullscreen) WindowPlacement.Maximized else WindowPlacement.Fullscreen
-                        true
-                    }
+                    e.key == Key.F11 -> { PlayerHost.togglePages(); true }
                     e.key == Key.F5 -> RefreshDispatcher.dispatch()
                     // Ctrl+F: PHOENIXA's Search, from anywhere (like the remote's Search key)
                     e.key == Key.F && e.isCtrlPressed -> { org.phoenicx.nova.search.VoiceSearch.open(); true }
@@ -198,8 +200,6 @@ fun main() {
             }
             LaunchedEffect(Unit) { org.phoenicx.nova.platform.WindowLook.icons(window) }
             arrows.Here()
-            PlayerHost.pageFullscreen = { state.placement == WindowPlacement.Fullscreen }
-            PlayerHost.leavePageFullscreen = { state.placement = WindowPlacement.Maximized }
             var sizePx by remember { mutableStateOf(IntSize.Zero) }
             Box(Modifier.fillMaxSize().onSizeChanged { sizePx = it; Lay.update(it.width, it.height) }) {
                 CompositionLocalProvider(LocalWindowSizePx provides sizePx) {

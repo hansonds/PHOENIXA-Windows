@@ -74,7 +74,7 @@ object PlayerHost {
     /** For the developer self-test only */
     val controllerForTest: PlayerController? get() = controller
     /** Full screen or a window (a state, so the controls' button follows F11 too) */
-    var fullscreen by mutableStateOf(true)
+    var fullscreen by mutableStateOf(false)
         private set
     private var windowedBounds: Rectangle? = null
     private var mediaPlayer: uk.co.caprica.vlcj.player.embedded.EmbeddedMediaPlayer? = null
@@ -128,7 +128,7 @@ object PlayerHost {
         val c = if (l == null) PlayerController() else null
         controller = c
         live = l
-        fullscreen = false
+        fullscreen = pagesWide
         isOpen = true   // first, so the controls are laid out for the big screen from the start
 
         val canvas = Canvas().apply { background = Color.BLACK }
@@ -363,13 +363,27 @@ object PlayerHost {
      */
     fun toggleFullscreen() {
         val f = frame ?: return
-        // PHOENIXA itself was in full screen (F11) when the film began: that one is left
-        if (!fullscreen && pageFullscreen()) {
-            leavePageFullscreen()
-            javax.swing.Timer(250) { overlay?.toFront(); overlay?.requestFocus() }.apply { isRepeats = false; start() }
-            return
-        }
-        if (!fullscreen) {
+        cover(f, !fullscreen)
+        javax.swing.Timer(250) { overlay?.toFront(); overlay?.requestFocus() }.apply { isRepeats = false; start() }
+    }
+
+    /** PHOENIXA's pages are in full screen (F11). A film started then is in full screen too, and comes back to it */
+    var pagesWide by mutableStateOf(false)
+        private set
+
+    fun togglePages() {
+        val f = mainWindow as? JFrame ?: return
+        if (isOpen) return
+        pagesWide = !pagesWide
+        cover(f, pagesWide)
+    }
+
+    /** The window as it was before full screen: its place, and whether it was maximised. Null when not in full screen */
+    val beforeFullscreen: Pair<Rectangle?, Boolean>? get() = if (fullscreen) windowedBounds to wasMaximized else null
+
+    /** The window without its frame over the whole screen (Windows minimises a real "full screen" window when the film opens over it) */
+    private fun cover(f: JFrame, on: Boolean) {
+        if (on) {
             wasMaximized = (f.extendedState and java.awt.Frame.MAXIMIZED_BOTH) == java.awt.Frame.MAXIMIZED_BOTH
             if (!wasMaximized) windowedBounds = f.bounds
             fullscreen = true
@@ -378,19 +392,17 @@ object PlayerHost {
             f.bounds = f.graphicsConfiguration?.bounds ?: screenBounds()
         } else {
             fullscreen = false
+            pagesWide = false
             if (f.graphicsConfiguration?.device?.fullScreenWindow === f) runCatching { f.graphicsConfiguration.device.fullScreenWindow = null }
             setFrameless(f, false)
             val s = screenBounds()
             f.bounds = windowedBounds ?: Rectangle(s.x + s.width / 10, s.y + s.height / 10, s.width * 4 / 5, s.height * 4 / 5)
             if (wasMaximized) f.extendedState = java.awt.Frame.MAXIMIZED_BOTH
         }
-        javax.swing.Timer(250) { overlay?.toFront(); overlay?.requestFocus() }.apply { isRepeats = false; start() }
     }
 
-    /** The film covers the whole screen, by its own full screen or PHOENIXA's */
-    val wide: Boolean get() = fullscreen || pageFullscreen()
-    var pageFullscreen: () -> Boolean = { false }
-    var leavePageFullscreen: () -> Unit = {}
+    /** The film covers the whole screen */
+    val wide: Boolean get() = fullscreen
 
     /** True while Esc is being handled (not the Back button, nor the phone's Back) */
     private var escaping = false
@@ -424,7 +436,7 @@ object PlayerHost {
         waiting = null
         val mp = mediaPlayer
         mediaPlayer = null
-        if (fullscreen) toggleFullscreen()
+        if (fullscreen && !pagesWide) toggleFullscreen()
         overlay?.isVisible = false
         detach?.invoke(); detach = null
         val f = frame
@@ -448,7 +460,7 @@ object PlayerHost {
         overlay?.dispose(); overlay = null
         frame = null
         videoCanvas = null
-        fullscreen = false
+        fullscreen = pagesWide
         isOpen = false
         mainWindow?.toFront()
         // The pages were hidden and Windows forgot which part of the window gets the keys: Esc and the arrows work at once again
