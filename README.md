@@ -50,7 +50,7 @@ Everything the Android app has, the Windows way:
 - Library grids sorted by Recently Added, A–Z, Top Rated, Release Year or Random; PHOENIXA remembers where you were.
 - Collections, Favorites (All / Movies / Shows / Episodes) and Search (**Ctrl+F** from anywhere; the mic button starts Windows voice typing).
 - Title pages with logo, details, genres, tagline, story, "Ends at", **Version / Audio / Subtitles** pickers, quality badges (4K, HDR10, HDR10+, Dolby Vision, HLG, Atmos, TrueHD, DTS, 5.1 / 7.1), seasons and episodes, Cast & Crew with **actor pages**, Watched, Favourite, More Like This and **Extras** (trailers, behind the scenes…). **Trailer** opens the online trailer in your browser when the server has none.
-- A round **Back** button on pages without the top bar; **Esc**, **Alt+←** and the mouse's back button work everywhere.
+- A round **Back** button at the left of every page; **Esc**, **Alt+←** and the mouse's back button work everywhere.
 
 ### Live TV
 - **Your own M3U playlists** (**Settings → IPTV M3U**), playlists the server owner shares through Torvia, and the server's own Live TV. **Live TV** appears in the menu once there are channels, in the playlist's own order, with logos.
@@ -66,7 +66,7 @@ Everything the Android app has, the Windows way:
 - Audio and subtitle pickers with real language names; your choice is **remembered, also per series**.
 - **Find subtitles online** (OpenSubtitles plugin on the server), speed 0.5×–2×, screen size (Fit, Zoom, Stretch), info with synopsis and cast, **auto-play next episode**, progress synced to your server, Watch together.
 - **Mouse:** move to show the controls · click the picture to pause / play · double-click for full screen · scroll for volume · right-click for quick options · hold the button for 2× speed. The player is a normal window (minimise, maximise, close, resize) that opens maximised; **F**, **F11** or a double-click makes it full screen.
-- **Keyboard:** Space / K play-pause · ← → 10 s (hold for 30 s steps) · ↑ ↓ volume · M mute · F / F11 full screen · N next episode · S subtitles · A audio · I info · Q quick options · Z screen size · , . speed · Esc back.
+- **Keyboard:** Space / K play-pause · ← → 10 s (hold for 30 s steps) · ↑ ↓ volume · M mute · F / F11 full screen · N next episode · S subtitles · A audio · I info · Q quick options · Z screen size · , . speed · Esc: full screen → window → back to the page.
 - Paused for a minute: a screensaver of pictures from your library. Windows doesn't go to sleep while a film plays.
 
 ### Downloads (laptops on the move)

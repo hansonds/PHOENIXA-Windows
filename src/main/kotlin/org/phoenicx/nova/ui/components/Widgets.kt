@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -530,4 +531,14 @@ fun BackPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
             )
         }
     }
+}
+
+/** There is a page to go back to */
+object PageBackState { var shown by androidx.compose.runtime.mutableStateOf(false) }
+
+/** Windows: the same round Back button at the left of a page's name. For the mouse (the keyboard has Esc, the phone its Back button) */
+@Composable
+fun PageBack(modifier: Modifier = Modifier) {
+    if (!org.phoenicx.nova.NovaApp.instance.isDesktop || !PageBackState.shown) return
+    Box(modifier.padding(end = 14.dp).focusProperties { canFocus = false }) { BackPill({ org.phoenicx.nova.platform.BackDispatcher.dispatch() }) }
 }

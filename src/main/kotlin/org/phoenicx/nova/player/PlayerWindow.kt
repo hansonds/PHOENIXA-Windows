@@ -165,8 +165,13 @@ object PlayerHost {
                     e.key == androidx.compose.ui.input.key.Key.Tab) org.phoenicx.nova.ui.components.InputMode.keyboard = true
                 val back = e.key == androidx.compose.ui.input.key.Key.Escape || e.key == androidx.compose.ui.input.key.Key.Backspace ||
                     (e.key == androidx.compose.ui.input.key.Key.DirectionLeft && e.isAltPressed)
+                val esc = e.key == androidx.compose.ui.input.key.Key.Escape
                 if (back && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
-                    org.phoenicx.nova.platform.BackDispatcher.dispatch(); true
+                    if (!esc) org.phoenicx.nova.platform.BackDispatcher.dispatch()
+                    else if (org.phoenicx.nova.platform.EscKey.fresh()) { escaping = true; try { org.phoenicx.nova.platform.BackDispatcher.dispatch() } finally { escaping = false } }
+                    true
+                } else if (esc) {
+                    org.phoenicx.nova.platform.EscKey.up(); true
                 } else if (e.key == androidx.compose.ui.input.key.Key.F11 && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) {
                     toggleFullscreen(); true
                 } else back || (keyHandler?.invoke(e) ?: false)
@@ -181,13 +186,13 @@ object PlayerHost {
                 }
                 NovaTheme(transparent = true) {
                     Box {
-                        if (l != null) org.phoenicx.nova.live.LiveScreen(l, onExit = { close() }, onToggleFullscreen = { toggleFullscreen() }, isFullscreen = { fullscreen })
+                        if (l != null) org.phoenicx.nova.live.LiveScreen(l, onExit = { close() }, onToggleFullscreen = { toggleFullscreen() }, isFullscreen = { wide })
                         else if (c != null) PlayerScreen(
                             c,
                             onExit = { close() },
                             onToggleFullscreen = { toggleFullscreen() },
                             onDragWindow = { dx, dy -> moveBy(dx, dy) },
-                            isFullscreen = { fullscreen },
+                            isFullscreen = { wide },
                         )
                         org.phoenicx.nova.syncplay.SyncPlaySheet()
                         org.phoenicx.nova.syncplay.SyncPlayNotice(Alignment.TopCenter, Modifier.padding(top = 96.dp))
@@ -358,6 +363,12 @@ object PlayerHost {
      */
     fun toggleFullscreen() {
         val f = frame ?: return
+        // PHOENIXA itself was in full screen (F11) when the film began: that one is left
+        if (!fullscreen && pageFullscreen()) {
+            leavePageFullscreen()
+            javax.swing.Timer(250) { overlay?.toFront(); overlay?.requestFocus() }.apply { isRepeats = false; start() }
+            return
+        }
         if (!fullscreen) {
             wasMaximized = (f.extendedState and java.awt.Frame.MAXIMIZED_BOTH) == java.awt.Frame.MAXIMIZED_BOTH
             if (!wasMaximized) windowedBounds = f.bounds
@@ -375,6 +386,21 @@ object PlayerHost {
         }
         javax.swing.Timer(250) { overlay?.toFront(); overlay?.requestFocus() }.apply { isRepeats = false; start() }
     }
+
+    /** The film covers the whole screen, by its own full screen or PHOENIXA's */
+    val wide: Boolean get() = fullscreen || pageFullscreen()
+    var pageFullscreen: () -> Boolean = { false }
+    var leavePageFullscreen: () -> Unit = {}
+
+    /** True while Esc is being handled (not the Back button, nor the phone's Back) */
+    private var escaping = false
+
+    /**
+     * Esc with nothing open over the film. In full screen it only brings the window back and the film goes on; true then.
+     * In the window it leaves the film, back to the page it was started from.
+     */
+    fun escLeavesFullscreen(): Boolean { if (!escaping || !wide) return false; toggleFullscreen(); return true }
+    val isEsc: Boolean get() = escaping
 
     private fun moveBy(dx: Int, dy: Int) {
         // The window has its own title bar to drag now

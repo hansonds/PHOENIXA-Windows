@@ -245,7 +245,7 @@ fun LiveTvScreen(nav: Navigator) {
             groups == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Box(Modifier.size(90.dp)) { NovaLoader() } }
             else -> LazyVerticalGrid(
                 state = grid,
-                columns = if (Lay.phone) GridCells.Adaptive(160.dp) else GridCells.FixedSize((UiScale.landscapeWidth * 0.8f).dp),
+                columns = if (Lay.phone) GridCells.Adaptive(160.dp) else GridCells.Adaptive((UiScale.landscapeWidth * 0.8f).dp),
                 contentPadding = PaddingValues(start = Lay.side, end = Lay.side, top = 14.dp, bottom = Lay.listBottom(40.dp)),
                 horizontalArrangement = Arrangement.spacedBy(if (Lay.phone) 12.dp else 20.dp),
                 verticalArrangement = Arrangement.spacedBy(if (Lay.phone) 12.dp else 20.dp),

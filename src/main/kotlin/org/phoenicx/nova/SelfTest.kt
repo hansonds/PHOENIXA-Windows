@@ -387,7 +387,7 @@ object SelfTest {
         festivalsAndLanguages(nav)
         formats()
         // (a rarely watched one: other people use this demo account too)
-        (movies.filter { it.runTimeTicks > 30 * 600_000_000L }.getOrNull(2) ?: movie)?.let { positions(it) }
+        (movies.filter { it.runTimeTicks > 30 * 600_000_000L }.getOrNull(2) ?: movie)?.let { positions(it); escape(nav, it) }
         // Signed out: the sign-in page
         val keep = app.prefs.profiles
         app.prefs.signOut()
@@ -487,6 +487,28 @@ object SelfTest {
             delay(3_000); d = savedAt(movie.id)
         }
         ok("a jump right after resuming goes on from there, and is saved", goal > a + 250_000 && kotlin.math.abs(d - goal) < 3_000, "jumped to $goal ms, server has $d ms")
+    }
+
+    /** Esc: full screen → window → the page the film was started from, one step for each press, also when it's held */
+    private suspend fun escape(nav: Navigator, movie: org.phoenicx.nova.data.Item) {
+        val esc = java.awt.event.KeyEvent.VK_ESCAPE
+        nav.reset(Screen.Home); nav.push(Screen.Detail(movie.id)); delay(2500)
+        for (page in listOf(false, true)) {
+            val how = if (page) "PHOENIXA itself in full screen" else "the film in full screen"
+            if (page) { key(java.awt.event.KeyEvent.VK_F11); delay(1500) }
+            PlayerActivity.start(null, movie.id, 0L)
+            repeat(60) { if (PlayerHost.controllerForTest?.isPlaying != true) delay(500) }; delay(1500)
+            if (!page) { key(java.awt.event.KeyEvent.VK_F); delay(1500) }
+            ok("esc: $how", PlayerHost.wide)
+            // Held for a second and a half: still one step
+            repeat(30) { robot.keyPress(esc); delay(50) }; robot.keyRelease(esc); delay(1500)
+            ok("esc: back to the window, the film goes on ($how)", !PlayerHost.wide && PlayerHost.isOpen && PlayerHost.controllerForTest?.isPlaying == true, "wide ${PlayerHost.wide}, open ${PlayerHost.isOpen}")
+            shot("E1-window-after-esc-$page", screenRect())
+            key(esc); delay(2500)
+            ok("esc: then the page it was started from ($how)", !PlayerHost.isOpen && nav.current == Screen.Detail(movie.id), "${nav.current}")
+            shot("E2-page-after-esc-$page", screenRect())
+        }
+        key(esc); delay(1000); ok("esc: and back from there", nav.current == Screen.Home, "${nav.current}")
     }
 
     /** The title bar in each theme */
@@ -617,7 +639,7 @@ object SelfTest {
             org.phoenicx.nova.data.DailyCleanup.leftovers(); ok("clean-up: old files", !o.exists() && n.exists()); n.delete()
         }.onFailure { ok("clean-up", false, "$it") }
         nav.push(Screen.Playlists); delay(1800); shot("V0-playlists")
-        nav.tab(Screen.LiveTv); delay(2500); shot("V1-live-tv")
+        nav.tab(Screen.LiveTv); delay(2500); shot("V1-live-tv"); ok("back button: Live TV", org.phoenicx.nova.ui.components.PageBackState.shown)
         nav.push(Screen.LiveGroup("Malayalam")); delay(2500); shot("V2-live-group")
         val list = tv.groups?.firstOrNull { it.name == "Malayalam" }?.channels.orEmpty()
         suspend fun until(sec: Int, c: () -> Boolean): Boolean { repeat(sec * 4) { if (c()) return true; delay(250) }; return c() }

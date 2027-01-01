@@ -28,12 +28,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.AddCircleOutline
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LiveTv
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -56,12 +54,12 @@ import org.phoenicx.nova.ui.Screen
 import org.phoenicx.nova.ui.theme.Nova
 import org.phoenicx.nova.ui.theme.NovaType
 
-/** Phones (portrait): Home · Library · Search · Add · Profile at the bottom, easy to reach with a thumb */
+/** Phones (portrait): Home · Library · Live TV · Add · Profile (Search is a button on the Library page) at the bottom, easy to reach with a thumb */
 @Composable
 fun BottomNav(nav: Navigator, haze: dev.chrisbanes.haze.HazeState? = null, modifier: Modifier = Modifier) {
     val current = nav.current
     val torvia = nav.torvia.value
-    val inLibrary = current == Screen.Libraries || current is Screen.Lib || current == Screen.Favorites
+    val inLibrary = current == Screen.Libraries || current is Screen.Lib || current == Screen.Favorites || current == Screen.Search
     val inLive = current == Screen.LiveTv || current is Screen.LiveGroup
     val inAdd = current == Screen.Torvia || current is Screen.TorviaTitle
 
@@ -93,7 +91,7 @@ fun BottomNav(nav: Navigator, haze: dev.chrisbanes.haze.HazeState? = null, modif
             .padding(horizontal = 6.dp),
     ) {
         // Every place in the bar has the same width, and every name the same size: the one at which the longest fits
-        val names = listOfNotNull(tr("Home"), tr("Library"), tr("Live TV").takeIf { org.phoenicx.nova.live.LiveTv.source != null }, tr("Search"), tr("Add").takeIf { torvia != null }, tr("Profile"))
+        val names = listOfNotNull(tr("Home"), tr("Library"), tr("Live TV").takeIf { org.phoenicx.nova.live.LiveTv.source != null }, tr("Add").takeIf { torvia != null }, tr("Profile"))
         val scale = remember(names, maxWidth) { androidx.compose.runtime.mutableFloatStateOf(1f) }
         val now = scale.floatValue
         val style = TabText.copy(fontSize = (if (names.size > 5) 10.5.sp else 11.sp) * now)
@@ -109,8 +107,7 @@ fun BottomNav(nav: Navigator, haze: dev.chrisbanes.haze.HazeState? = null, modif
         if (org.phoenicx.nova.live.LiveTv.source != null) {
             Tab(tr("Live TV"), Icons.Filled.LiveTv, Icons.Outlined.LiveTv, inLive, style, fit) { if (current != Screen.LiveTv) nav.tab(Screen.LiveTv) }
         }
-        Tab(tr("Search"), Icons.Filled.Search, Icons.Outlined.Search, current == Screen.Search, style, fit) { if (current != Screen.Search) nav.tab(Screen.Search) }
-        // "Add", right after Search: only on servers with the Torvia plugin
+        // "Add": only on servers with the Torvia plugin
         if (torvia != null) {
             Tab(tr("Add"), Icons.Filled.AddCircle, Icons.Outlined.AddCircleOutline, inAdd, style, fit) { if (current != Screen.Torvia) nav.tab(Screen.Torvia) }
         }
@@ -144,7 +141,7 @@ private fun androidx.compose.foundation.layout.RowScope.Tab(
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
-            // (Six of them on a narrow phone: a little closer together)
+            // (Many of them on a narrow phone: a little closer together)
             Modifier.padding(horizontal = 1.dp).widthIn(max = 52.dp).fillMaxWidth().height(30.dp).clip(RoundedCornerShape(15.dp))
                 .background(if (selected) Nova.Cyan.copy(alpha = 0.16f) else Color.Transparent),
             contentAlignment = Alignment.Center,

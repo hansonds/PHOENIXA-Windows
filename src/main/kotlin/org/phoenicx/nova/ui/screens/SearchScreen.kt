@@ -91,6 +91,7 @@ fun SearchScreen(nav: Navigator) {
             Modifier.padding(horizontal = Lay.side),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         ) {
+            org.phoenicx.nova.ui.components.PageBack()
             NovaTextField(
                 query, { query = it }, label = "",
                 placeholder = if (canListen) tr("Search or press the mic…") else tr("Search movies, shows, episodes…"),

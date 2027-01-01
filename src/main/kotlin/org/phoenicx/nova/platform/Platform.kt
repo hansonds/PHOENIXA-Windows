@@ -151,6 +151,13 @@ val LocalContext = staticCompositionLocalOf<Context> { AppContext }
  * Back, the Windows way: Esc, the mouse's back button, Alt+Left and the on-screen back buttons all go
  * to the newest enabled BackHandler (like Android's Back button).
  */
+/** Esc counts once however long it's held: full screen → window → the page behind are three presses */
+object EscKey {
+    private var last = 0L
+    fun fresh(): Boolean { val now = System.nanoTime() / 1_000_000; val f = now - last > 700; last = now; return f }
+    fun up() { last = 0L }
+}
+
 object BackDispatcher {
     class Entry { var enabled = true; var onBack: () -> Unit = {} }
     private val entries = mutableListOf<Entry>()

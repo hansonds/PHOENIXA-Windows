@@ -183,6 +183,7 @@ fun LiveScreen(p: LivePlayer, onExit: () -> Unit, onToggleFullscreen: () -> Unit
         when {
             side != Side.None -> side = Side.None
             info -> info = false
+            PlayerHost.escLeavesFullscreen() -> {}
             else -> onExit()
         }
     }

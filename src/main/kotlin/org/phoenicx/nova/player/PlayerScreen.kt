@@ -226,7 +226,8 @@ fun PlayerScreen(
             adjust.on -> adjust.stop()
             panel != Panel.None -> panel = Panel.None
             showInfo -> showInfo = false
-            overlay && c.isPlaying -> overlay = false
+            PlayerHost.escLeavesFullscreen() -> {}
+            overlay && c.isPlaying && !PlayerHost.isEsc -> overlay = false
             else -> onExit()
         }
     }

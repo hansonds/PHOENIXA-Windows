@@ -734,6 +734,7 @@ fun TorviaTitleScreen(nav: Navigator, type: String, tmdbId: Int, name: String) {
     Column(Modifier.fillMaxSize()) {
     // The top bar stays put while the list scrolls (like every other page)
     TopNav(nav, Screen.Torvia)
+    org.phoenicx.nova.ui.components.PageBack(Modifier.padding(start = Lay.side, bottom = 8.dp))
     Box(Modifier.fillMaxSize()) {
         val d = details
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = Lay.listBottom(60.dp))) {

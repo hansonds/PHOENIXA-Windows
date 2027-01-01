@@ -4,27 +4,33 @@ import org.phoenicx.nova.i18n.tr
 import org.phoenicx.nova.ui.components.wrapRowFocus
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
@@ -34,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -66,13 +73,14 @@ fun LibrariesScreen(nav: Navigator) {
     val gf = org.phoenicx.nova.ui.components.rememberGridFocus(nav, "libs", firstOnOpen = true)
     org.phoenicx.nova.ui.components.GridFocusEffect(gf, libs.isNotEmpty())
 
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         TopNav(nav, Screen.Libraries)
         PageHeader(tr("Library"), if (libs.isNotEmpty()) tr("{0} libraries", libs.size) else null) {}
         LazyVerticalGrid(
             // TV: the same size as the Continue Watching cards (follows the Card size setting); phone: two per row
-            columns = if (Lay.phone) GridCells.Adaptive(160.dp) else GridCells.FixedSize((org.phoenicx.nova.ui.theme.UiScale.landscapeWidth * 0.8f).dp),
-            contentPadding = PaddingValues(start = Lay.side, end = Lay.side, top = 14.dp, bottom = Lay.listBottom(40.dp)),
+            columns = if (Lay.phone) GridCells.Adaptive(160.dp) else GridCells.Adaptive((org.phoenicx.nova.ui.theme.UiScale.landscapeWidth * 0.8f).dp),
+            contentPadding = PaddingValues(start = Lay.side, end = Lay.side, top = 14.dp, bottom = Lay.listBottom(40.dp) + if (Lay.phone) 60.dp else 0.dp),
             horizontalArrangement = Arrangement.spacedBy(if (Lay.phone) 12.dp else 20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
             modifier = Modifier.fillMaxSize().wrapRowFocus(),
@@ -94,6 +102,13 @@ fun LibrariesScreen(nav: Navigator) {
                 }
             }
         }
+    }
+    // Phones: Search, just above the bottom bar, where the thumb is
+    if (Lay.phone) Box(
+        Modifier.align(Alignment.BottomEnd).windowInsetsPadding(WindowInsets.navigationBars).padding(end = Lay.side, bottom = 90.dp)
+            .shadow(10.dp, CircleShape).size(56.dp).clip(CircleShape).background(Nova.AccentBrush).clickable { nav.push(Screen.Search) },
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Outlined.Search, tr("Search"), tint = Nova.OnFocus, modifier = Modifier.size(26.dp)) }
     }
 }
 

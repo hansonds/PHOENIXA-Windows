@@ -252,8 +252,13 @@ fun LibraryScreen(nav: Navigator, lib: Library) {
 fun PageHeader(title: String, subtitle: String?, chips: @Composable () -> Unit) {
     if (Lay.phone) {
         Column(Modifier.padding(bottom = 4.dp)) {
-            Text(title, style = NovaType.Title, color = Nova.Text, modifier = Modifier.padding(horizontal = Lay.side))
-            if (subtitle != null) Text(subtitle, style = NovaType.Label, color = Nova.TextFaint, modifier = Modifier.padding(horizontal = Lay.side))
+            Row(Modifier.padding(horizontal = Lay.side), verticalAlignment = Alignment.CenterVertically) {
+                org.phoenicx.nova.ui.components.PageBack()
+                Column {
+                    Text(title, style = NovaType.Title, color = Nova.Text)
+                    if (subtitle != null) Text(subtitle, style = NovaType.Label, color = Nova.TextFaint)
+                }
+            }
             Spacer(Modifier.height(10.dp))
             // Scrolls from screen edge to screen edge, so the last chip isn't cut off
             Row(
@@ -263,6 +268,7 @@ fun PageHeader(title: String, subtitle: String?, chips: @Composable () -> Unit) 
         }
     } else {
         Row(Modifier.padding(start = Lay.side, end = Lay.side, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            org.phoenicx.nova.ui.components.PageBack()
             Column {
                 Text(title, style = NovaType.Title, color = Nova.Text)
                 if (subtitle != null) Text(subtitle, style = NovaType.Label, color = Nova.TextFaint)

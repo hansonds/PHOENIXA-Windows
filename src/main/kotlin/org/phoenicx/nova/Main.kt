@@ -147,6 +147,7 @@ fun main() {
                     Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.Tab -> InputMode.keyboard = true
                     else -> {}
                 }
+                if (e.key == Key.Escape) { if (e.type == KeyEventType.KeyUp) org.phoenicx.nova.platform.EscKey.up() else if (!org.phoenicx.nova.platform.EscKey.fresh()) return@Window true }
                 if (e.type != KeyEventType.KeyDown) return@Window false
                 when {
                     // Esc (and Alt+←): Back, like the remote's Back button. Full screen and nothing to go back to: leave full screen
@@ -197,6 +198,8 @@ fun main() {
             }
             LaunchedEffect(Unit) { org.phoenicx.nova.platform.WindowLook.icons(window) }
             arrows.Here()
+            PlayerHost.pageFullscreen = { state.placement == WindowPlacement.Fullscreen }
+            PlayerHost.leavePageFullscreen = { state.placement = WindowPlacement.Maximized }
             var sizePx by remember { mutableStateOf(IntSize.Zero) }
             Box(Modifier.fillMaxSize().onSizeChanged { sizePx = it; Lay.update(it.width, it.height) }) {
                 CompositionLocalProvider(LocalWindowSizePx provides sizePx) {
@@ -261,6 +264,7 @@ fun NovaRoot() {
     }
 
     BackHandler(enabled = nav.stack.size > 1) { nav.back() }
+    org.phoenicx.nova.ui.components.PageBackState.shown = nav.stack.size > 1
     if (SelfTest.enabled) LaunchedEffect(Unit) { SelfTest.run(nav) }
 
     // Opened from a notification: show that title (or the Downloads page)
@@ -411,9 +415,9 @@ fun NovaRoot() {
     }
     }
     if (showBottom) org.phoenicx.nova.ui.components.BottomNav(nav, haze, Modifier.align(Alignment.BottomCenter))
-    // Pages without the top bar (title, actor, Search & Add title): a Back button for the mouse (Esc works too)
+    // Pages without the top bar (title, actor; the others have it beside their name, see PageBack): a Back button for the mouse (Esc works too)
     val cur = nav.current
-    if (nav.stack.size > 1 && (cur is Screen.Detail || cur is Screen.Person || cur is Screen.TorviaTitle)) {
+    if (nav.stack.size > 1 && (cur is Screen.Detail || cur is Screen.Person)) {
         org.phoenicx.nova.ui.components.BackPill({ nav.back() }, Modifier.align(Alignment.TopStart).padding(14.dp))
     }
     if (app.isTv || app.isDesktop) GlassLayer(glass)

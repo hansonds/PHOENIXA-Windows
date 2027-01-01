@@ -109,7 +109,10 @@ fun SettingsScreen(nav: Navigator, onSignOut: () -> Unit) {
             Modifier.padding(horizontal = Lay.side).widthIn(max = 760.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(tr("Settings"), style = NovaType.Title, color = Nova.Text)
+            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                org.phoenicx.nova.ui.components.PageBack()
+                Text(tr("Settings"), style = NovaType.Title, color = Nova.Text)
+            }
 
             // Who's signed in, with a quick way to switch
             ProfileCard(prefs.userName ?: "—", prefs.server) { nav.push(Screen.Profiles) }
